@@ -45,7 +45,7 @@ The workspace builds the bridge of Preferred Robotics from the Git submodule `ka
 | `0002-cancel-running-commands.patch`     | Stops the robot on a cancel and when the bridge ends, never queues a command, and reports the real end of each    |
 | `0003-generate-protocol-sources.patch`   | Generates the code of the protocol during the build, where upstream needs a Docker image of its own               |
 | `0004-skip-demonstration-packages.patch` | Leaves the demonstrations of upstream out of the build                                                            |
-| `0005-run-streams-in-parallel.patch`     | Runs each stream of the robot beside the others, so that the raw images no longer wait for the compressed ones    |
+| `0005-run-streams-in-parallel.patch`     | Runs each stream of the robot beside the others, so that none holds up another one or the end of the bridge       |
 
 > [!WARNING]
 > Without the second patch, the bridge of `v3.18.1` let the simulated robot drive on to its goal after a cancel, then crashed.

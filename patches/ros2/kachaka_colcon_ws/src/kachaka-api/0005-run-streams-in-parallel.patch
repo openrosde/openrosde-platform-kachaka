@@ -35,6 +35,87 @@ index bf1c5eb..f0a6d42 100644
    std::atomic_int64_t camera_info_last_cursor_{0};
    std::optional<sensor_msgs::msg::CameraInfo> camera_info_;
    rclcpp::Publisher<sensor_msgs::msg::CameraInfo>::SharedPtr
+diff --git a/ros2/kachaka_grpc_ros2_bridge/src/component/dynamic_tf_component.cpp b/ros2/kachaka_grpc_ros2_bridge/src/component/dynamic_tf_component.cpp
+index 8dcfc87..e5665cf 100644
+--- a/ros2/kachaka_grpc_ros2_bridge/src/component/dynamic_tf_component.cpp
++++ b/ros2/kachaka_grpc_ros2_bridge/src/component/dynamic_tf_component.cpp
+@@ -41,7 +41,7 @@ class DynamicTfComponent : public rclcpp::Node {
+     dynamic_tf_client_ =
+         std::make_unique<TfStreamClient>(frame_prefix_, stub_, this);
+ 
+-    dynamic_tf_client_->ReadStream();
++    dynamic_tf_client_->StartAsync();
+     RCLCPP_INFO(this->get_logger(), "start read dynamic tf");
+   }
+   ~DynamicTfComponent() override {}
+diff --git a/ros2/kachaka_grpc_ros2_bridge/src/dynamic_tf_bridge.cpp b/ros2/kachaka_grpc_ros2_bridge/src/dynamic_tf_bridge.cpp
+index 2e0dffa..23872f1 100644
+--- a/ros2/kachaka_grpc_ros2_bridge/src/dynamic_tf_bridge.cpp
++++ b/ros2/kachaka_grpc_ros2_bridge/src/dynamic_tf_bridge.cpp
+@@ -58,12 +58,27 @@ TfStreamClient::TfStreamClient(
+       publisher_(node->create_publisher<tf2_msgs::msg::TFMessage>(
+           "/tf", tf2_ros::DynamicBroadcasterQoS(5))) {}
+ 
++// The stream lasts as long as the robot, so cancel it, or the thread would never
++// end.
++TfStreamClient::~TfStreamClient() {
++  context_.TryCancel();
++  if (thread_.joinable()) {
++    thread_.join();
++  }
++}
++
++// Read the stream in a thread of its own, since the container adds a node to an
++// executor only once its constructor returns, and crashes when it does so after
++// the shutdown.
++void TfStreamClient::StartAsync() {
++  thread_ = std::thread([this] { ReadStream(); });
++}
++
+ void TfStreamClient::ReadStream() {
+-  grpc::ClientContext context;
+   kachaka_api::EmptyRequest request;
+ 
+   std::unique_ptr<grpc::ClientReader<kachaka_api::GetDynamicTransformResponse>>
+-      reader(stub_->GetDynamicTransform(&context, request));
++      reader(stub_->GetDynamicTransform(&context_, request));
+ 
+   kachaka_api::GetDynamicTransformResponse response;
+ 
+diff --git a/ros2/kachaka_grpc_ros2_bridge/src/dynamic_tf_bridge.hpp b/ros2/kachaka_grpc_ros2_bridge/src/dynamic_tf_bridge.hpp
+index 3d30c09..303f8c3 100644
+--- a/ros2/kachaka_grpc_ros2_bridge/src/dynamic_tf_bridge.hpp
++++ b/ros2/kachaka_grpc_ros2_bridge/src/dynamic_tf_bridge.hpp
+@@ -12,6 +12,9 @@
+ 
+ #pragma once
+ 
++#include <thread>
++
++#include <grpcpp/grpcpp.h>
+ #include <rclcpp/rclcpp.hpp>
+ #include <tf2_msgs/msg/tf_message.hpp>
+ 
+@@ -24,13 +27,18 @@ class TfStreamClient {
+   TfStreamClient(std::string frame_prefix,
+                  std::shared_ptr<kachaka_api::KachakaApi::Stub> stub,
+                  rclcpp::Node* node);
+-  void ReadStream();
++  ~TfStreamClient();
++  void StartAsync();
+ 
+  private:
++  void ReadStream();
++
+   std::string frame_prefix_;
+   std::shared_ptr<kachaka_api::KachakaApi::Stub> stub_{nullptr};
+   rclcpp::Node* node_;
+   typename rclcpp::Publisher<tf2_msgs::msg::TFMessage>::SharedPtr publisher_;
++  grpc::ClientContext context_;
++  std::thread thread_;
+ };
+ 
+ }  // namespace kachaka::grpc_ros2_bridge
 diff --git a/ros2/kachaka_grpc_ros2_bridge/src/grpc_bridge.hpp b/ros2/kachaka_grpc_ros2_bridge/src/grpc_bridge.hpp
 index cf920fe..7a1550a 100644
 --- a/ros2/kachaka_grpc_ros2_bridge/src/grpc_bridge.hpp
