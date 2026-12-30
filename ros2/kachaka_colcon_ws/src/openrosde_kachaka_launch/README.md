@@ -17,7 +17,7 @@ ros2 launch openrosde_kachaka_launch kachaka_rviz_default_simulation.launch.xml
 To start the same stack in the `tmux` session of the platform:
 
 ```shell
-bash ./RUN-TMUX-SESSION.bash #[docker-project] default-simulation
+bash ./RUN-TMUX-SESSION.bash "${USER}" default-simulation
 ```
 
 ## Real Robot
