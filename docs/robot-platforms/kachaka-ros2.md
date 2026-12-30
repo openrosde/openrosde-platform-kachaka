@@ -12,9 +12,10 @@ The Kachaka is a small mobile robot that carries shelves, plans its own paths on
 
 ## ⚙️ Platform Configuration
 
-Switch to the platform:
+Clone this platform into `extensions/` of the core of OpenRoSDE, then switch to the platform:
 
 ```shell
+git clone https://github.com/openrosde/openrosde-platform-kachaka.git extensions/openrosde-platform-kachaka
 bash ./SWITCH-ROBOT-PLATFORM.bash kachaka-ros2
 ```
 
@@ -73,7 +74,7 @@ The maker of the Kachaka publishes no simulation, so the platform brings its own
 Open the `tmux` session of the simulated robot, whose panes start the bringup and RViz, each after a key press:
 
 ```shell
-bash ./RUN-TMUX-SESSION.bash #[docker-project] default-simulation
+bash ./RUN-TMUX-SESSION.bash "${USER}" default-simulation
 ```
 
 - Send the robot to a pose with the tool `2D Goal Pose` of RViz.
@@ -100,7 +101,7 @@ bash ./RUN-TMUX-SESSION.bash #[docker-project] default-simulation
 3. Open the `tmux` session of the real robot, and start the bringup, then RViz:
 
     ```shell
-    bash ./RUN-TMUX-SESSION.bash #[docker-project] default-realworld
+    bash ./RUN-TMUX-SESSION.bash "${USER}" default-realworld
     ```
 
 The bringup waits up to a minute for the robot, since the nodes of the bridge read it once when they start, and one that loses it stops for good.
@@ -129,4 +130,4 @@ On another map, set its parameter `location` to the name of a location in the ap
 
 - `ci/check-in-container.bash` runs `ci/check-simulated-robot.bash` in a container with no network, which starts the simulated robot and the bridge.
 - `ci/check-simulated-robot.py` checks every topic, a move to a location and to a pose, an unknown location, the control by hand, a cancel, the replacement of a command, and the example behavior.
-- The CI of the core also builds the workspace, checks the robot model through `rosbridge`, and loads every launch entry point of the panes with `ros2 launch --show-args`.
+- The workflow `test-with-openrosde.yml` also builds the workspace, checks the robot model through `rosbridge`, and loads every launch entry point of the panes with `ros2 launch --show-args`.
