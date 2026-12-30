@@ -36,10 +36,16 @@ export ROS_DOMAIN_ID=77
 export PYTHONUNBUFFERED=1
 unset ROS_STATIC_PEERS
 
-# Stop everything this script started, process group after process group, then print the end of the logs when the check failed.
+# Print the end of the logs when the check failed, before the shutdown fills them, then stop everything this script started, process group after process group.
 function openrosde-kachaka-stop-started-processes () {
   local OPENROSDE_KACHAKA_CHECK_EXIT_CODE=$?
   local OPENROSDE_KACHAKA_STARTED_PID OPENROSDE_KACHAKA_WAITED_SECONDS
+  if [ "${OPENROSDE_KACHAKA_CHECK_EXIT_CODE}" -ne 0 ]; then
+    echo "End of the log of 'kachaka_bringup_default_simulation.launch.xml':"
+    tail -n 60 "${OPENROSDE_KACHAKA_LAUNCH_LOG_FILE}"
+    echo "End of the log of the behavior:"
+    tail -n 60 "${OPENROSDE_KACHAKA_BEHAVIOR_LOG_FILE}"
+  fi
   for OPENROSDE_KACHAKA_STARTED_PID in "${OPENROSDE_KACHAKA_STARTED_PIDS[@]}"; do
     kill -INT -- "-${OPENROSDE_KACHAKA_STARTED_PID}" > /dev/null 2>&1
     for OPENROSDE_KACHAKA_WAITED_SECONDS in $(seq 1 15); do
@@ -48,12 +54,6 @@ function openrosde-kachaka-stop-started-processes () {
     done
     kill -KILL -- "-${OPENROSDE_KACHAKA_STARTED_PID}" > /dev/null 2>&1
   done
-  if [ "${OPENROSDE_KACHAKA_CHECK_EXIT_CODE}" -ne 0 ]; then
-    echo "End of the log of 'kachaka_bringup_default_simulation.launch.xml':"
-    tail -n 60 "${OPENROSDE_KACHAKA_LAUNCH_LOG_FILE}"
-    echo "End of the log of the behavior:"
-    tail -n 60 "${OPENROSDE_KACHAKA_BEHAVIOR_LOG_FILE}"
-  fi
   rm -f "${OPENROSDE_KACHAKA_LAUNCH_LOG_FILE}" "${OPENROSDE_KACHAKA_BEHAVIOR_LOG_FILE}"
   exit "${OPENROSDE_KACHAKA_CHECK_EXIT_CODE}"
 }
