@@ -73,6 +73,7 @@ class KachakaCommandState(EventState):
         self._command = command
         self._action_topic = action_topic
         self._enter_time = 0.0
+        self._outcome = None
         self._action_goal = ActionGoal(self._action_topic, ExecKachakaCommand)
         # The field of the command that takes a location, if any, and what the behavior wrote there.
         self._location_field = next((field for field in (target_field, destination_field) if field and field.endswith('_location_id')), None)
@@ -83,9 +84,17 @@ class KachakaCommandState(EventState):
 
     def on_enter(self, userdata):
         self._enter_time = time.monotonic()
+        self._outcome = None
         self._action_goal.start()
 
     def execute(self, userdata):
+        """Return the outcome of the state, which stays the same until the state starts again, so that nothing moves the robot while an operator decides about it."""
+        if self._outcome is None:
+            self._outcome = self._follow_goal()
+        return self._outcome
+
+    def _follow_goal(self):
+        """Send the command, wait until the robot is done with it, and return the outcome then."""
         if not self._action_goal.is_sent:
             return self._send_goal()
         if self._action_goal.is_running():
@@ -94,7 +103,7 @@ class KachakaCommandState(EventState):
             return 'done'
         result = self._action_goal.get_result()
         reason = "%s (error %d)" % (result.message, result.error_code) if result else self._action_goal.get_status_string()
-        Logger.logwarn("The Kachaka did not do the command '%s': %s" % (self._command, reason))
+        Logger.logwarn("The Kachaka did not do the command '%s': %s", self._command, reason)
         return 'failed'
 
     def _send_goal(self):
@@ -106,7 +115,7 @@ class KachakaCommandState(EventState):
         try:
             self._action_goal.send(self._goal)
         except Exception as error:  # pylint: disable=broad-except
-            Logger.logwarn("Could not send the command '%s' to '%s': %s" % (self._command, self._action_topic, error))
+            Logger.logwarn("Could not send the command '%s' to '%s': %s", self._command, self._action_topic, error)
             return 'failed'
         return None
 
@@ -117,7 +126,7 @@ class KachakaCommandState(EventState):
             return False
         identifiers = [location.id for location in message.locations if location.name == self._location] if message else []
         if len(identifiers) > 1:
-            Logger.logwarn("The Kachaka has %d locations named '%s', and the first one is taken." % (len(identifiers), self._location))
+            Logger.logwarn("The Kachaka has %d locations named '%s', and the first one is taken.", len(identifiers), self._location)
         # The robot refuses an identifier that it does not know.
         setattr(self._goal.kachaka_command, self._location_field, identifiers[0] if identifiers else self._location)
         return True
@@ -129,7 +138,8 @@ class KachakaCommandState(EventState):
         self._action_goal.cancel()
 
     def on_resume(self, userdata):
-        self.on_enter(userdata)
+        if self._outcome is None:
+            self.on_enter(userdata)
 
     def on_stop(self):
         self._action_goal.cancel()
