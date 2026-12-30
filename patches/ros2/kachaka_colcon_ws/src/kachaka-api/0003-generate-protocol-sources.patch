@@ -1,0 +1,42 @@
+diff --git a/ros2/kachaka_grpc_ros2_bridge/CMakeLists.txt b/ros2/kachaka_grpc_ros2_bridge/CMakeLists.txt
+index a730289..3d03ac6 100644
+--- a/ros2/kachaka_grpc_ros2_bridge/CMakeLists.txt
++++ b/ros2/kachaka_grpc_ros2_bridge/CMakeLists.txt
+@@ -28,13 +28,34 @@ pkg_check_modules(
+   grpc++
+   protobuf)
+ 
+-include_directories(gen-src ${GRPC_INCLUDE_DIRS} ${OpenCV_INCLUDE_DIRS})
++# Generate the C++ code of the protocol of the robot in the build folder, so that the build needs no Docker image of its own, as 'tools/generate_proto_for_ros2.sh' does.
++find_program(PROTOC_EXECUTABLE protoc)
++find_program(GRPC_CPP_PLUGIN_EXECUTABLE grpc_cpp_plugin)
++if(NOT PROTOC_EXECUTABLE OR NOT GRPC_CPP_PLUGIN_EXECUTABLE)
++  message(FATAL_ERROR "'protoc' or 'grpc_cpp_plugin' is missing, which the packages 'protobuf-compiler' and 'protobuf-compiler-grpc' install.")
++endif()
++get_filename_component(KACHAKA_PROTOS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../protos" ABSOLUTE)
++set(KACHAKA_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen-src")
++file(MAKE_DIRECTORY "${KACHAKA_GENERATED_DIR}")
++add_custom_command(
++  OUTPUT
++  "${KACHAKA_GENERATED_DIR}/kachaka-api.grpc.pb.cc"
++  "${KACHAKA_GENERATED_DIR}/kachaka-api.grpc.pb.h"
++  "${KACHAKA_GENERATED_DIR}/kachaka-api.pb.cc"
++  "${KACHAKA_GENERATED_DIR}/kachaka-api.pb.h"
++  COMMAND
++  "${PROTOC_EXECUTABLE}" "--proto_path=${KACHAKA_PROTOS_DIR}" "--cpp_out=${KACHAKA_GENERATED_DIR}" "--grpc_out=${KACHAKA_GENERATED_DIR}" "--plugin=protoc-gen-grpc=${GRPC_CPP_PLUGIN_EXECUTABLE}" kachaka-api.proto
++  DEPENDS
++  "${KACHAKA_PROTOS_DIR}/kachaka-api.proto"
++  VERBATIM)
++
++include_directories("${KACHAKA_GENERATED_DIR}" ${GRPC_INCLUDE_DIRS} ${OpenCV_INCLUDE_DIRS})
+ 
+ ament_auto_add_library(
+   ${PROJECT_NAME}
+   SHARED
+-  gen-src/kachaka-api.grpc.pb.cc
+-  gen-src/kachaka-api.pb.cc
++  "${KACHAKA_GENERATED_DIR}/kachaka-api.grpc.pb.cc"
++  "${KACHAKA_GENERATED_DIR}/kachaka-api.pb.cc"
+   src/component/auto_homing_component.cpp
+   src/component/back_camera_component.cpp
+   src/component/diagnostics_component.cpp

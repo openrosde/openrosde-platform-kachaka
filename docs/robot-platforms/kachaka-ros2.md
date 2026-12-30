@@ -1,0 +1,132 @@
+# Preferred Robotics Kachaka on ROS 2
+
+Platform-specific documentation for the [Preferred Robotics Kachaka](https://kachaka.life/) on ROS 2 Lyrical Luth within OpenRoSDE.
+The Kachaka is a small mobile robot that carries shelves, plans its own paths on its own map, and runs no ROS, so a bridge on the development machine connects it to ROS 2 over its network API.
+
+## 🔗 External Resources
+
+- Kachaka: [https://kachaka.life/](https://kachaka.life/)
+- Kachaka API, with the bridge to ROS 2: [https://github.com/pf-robotics/kachaka-api](https://github.com/pf-robotics/kachaka-api)
+- Guide of the bridge (Japanese): [https://github.com/pf-robotics/kachaka-api/blob/main/docs/ROS2.md](https://github.com/pf-robotics/kachaka-api/blob/main/docs/ROS2.md)
+- ROS 2 in OpenRoSDE: [https://github.com/openrosde/openrosde/blob/dev/docs/ros2.md](https://github.com/openrosde/openrosde/blob/dev/docs/ros2.md)
+
+## ⚙️ Platform Configuration
+
+Switch to the platform:
+
+```shell
+bash ./SWITCH-ROBOT-PLATFORM.bash kachaka-ros2
+```
+
+For a real robot, set its host name or its IP address in `.env.custom`, which the template leaves empty:
+
+```shell
+OPENROSDE_ROBOT_HOSTNAME=kachaka-<serial-number>.local
+```
+
+| Item      | Value                                                                                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Image     | `kachaka-ros2-devel`, built from `docker/kachaka-ros2-devel/Dockerfile` on `openrosde-base-ros2`                                          |
+| Workspace | `ros2/kachaka_colcon_ws/`, with `openrosde_kachaka_launch`, `openrosde_kachaka_simulation`, `openrosde_kachaka_behaviors`, and the bridge |
+| Panes     | `tmux/kachaka-ros2.panes`, in the layouts `default-simulation` and `default-realworld`                                                    |
+| Domain    | `OPENROSDE_ROS2_DOMAIN_ID=0`, which every machine of the session must share                                                               |
+
+## 🌉 Robot Bridge
+
+The workspace builds the bridge of Preferred Robotics from the Git submodule `kachaka-api`, pinned at `v3.18.1`, with five patches:
+
+| Patch                                    | Effect                                                                                                            |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `0001-build-on-lyrical.patch`            | Builds on ROS 2 Lyrical, with `kachaka_interfaces/msg/Pose2D` in place of `geometry_msgs/msg/Pose2D`, now removed |
+| `0002-cancel-running-commands.patch`     | Stops the robot at once when a client cancels a command, and reports the real end of each command                 |
+| `0003-generate-protocol-sources.patch`   | Generates the code of the protocol during the build, where upstream needs a Docker image of its own               |
+| `0004-skip-demonstration-packages.patch` | Leaves the demonstrations of upstream out of the build                                                            |
+| `0005-run-streams-in-parallel.patch`     | Runs each stream of the robot beside the others, so that the raw images no longer wait for the compressed ones    |
+
+> [!WARNING]
+> Without the second patch, the bridge of `v3.18.1` let the simulated robot drive on to its goal after a cancel, then crashed.
+> Never replace the patched bridge with that of upstream in an application that relies on a cancel to stop the robot.
+
+The bridge publishes everything in the namespace `/kachaka`:
+
+| Name                                                                      | Type                                                     | Content                                               |
+| ------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------- |
+| `/kachaka/mapping/map`                                                    | `nav_msgs/msg/OccupancyGrid`                             | Map of the robot                                      |
+| `/kachaka/layout/locations/list`                                          | `kachaka_interfaces/msg/LocationList`                    | Locations of the map, with their identifiers          |
+| `/kachaka/layout/shelves/list`                                            | `kachaka_interfaces/msg/ShelfList`                       | Shelves, with their identifiers                       |
+| `/kachaka/lidar/scan`                                                     | `sensor_msgs/msg/LaserScan`                              | Laser scan                                            |
+| `/kachaka/odometry/odometry` and `/kachaka/wheel_odometry/wheel_odometry` | `nav_msgs/msg/Odometry`                                  | Odometry of the robot and of its wheels               |
+| `/kachaka/imu/imu`                                                        | `sensor_msgs/msg/Imu`                                    | Inertial measurement unit                             |
+| `/kachaka/front_camera/image_raw` and `/kachaka/back_camera/image_raw`    | `sensor_msgs/msg/Image`, with `/compressed`              | Color cameras                                         |
+| `/kachaka/tof_camera/image_raw`                                           | `sensor_msgs/msg/Image`, with `/compressedDepth`         | Depth camera                                          |
+| `/kachaka/object_detection/result`                                        | `kachaka_interfaces/msg/ObjectDetectionListStamped`      | Objects that the robot detects                        |
+| `/kachaka/robot_info/battery_state` and `/kachaka/robot_info/version`     | `sensor_msgs/msg/BatteryState` and `std_msgs/msg/String` | Battery and software version                          |
+| `/kachaka/kachaka_command/execute`                                        | Action `kachaka_interfaces/action/ExecKachakaCommand`    | **Moves the robot**: every command of the robot       |
+| `/kachaka/manual_control/cmd_vel`                                         | `geometry_msgs/msg/Twist`                                | **Moves the robot**: velocity, from the first message |
+| `/kachaka/goal_pose`                                                      | `geometry_msgs/msg/PoseStamped`                          | **Moves the robot**: pose to reach on the map         |
+
+The robot plans its own path to a location or a pose, so the platform installs no Nav2.
+
+## 🧸 Simulated Robot
+
+The maker of the Kachaka publishes no simulation, so the platform brings its own, `openrosde_kachaka_simulation`, a simulated robot without physics that answers the same bridge over the same protocol on this machine alone.
+Open the `tmux` session of the simulated robot, whose panes start the bringup and RViz, each after a key press:
+
+```shell
+bash ./RUN-TMUX-SESSION.bash #[docker-project] default-simulation
+```
+
+- Send the robot to a pose with the tool `2D Goal Pose` of RViz.
+- Send it to a location with the action, which this command does for the simulated robot:
+
+    ```shell
+    ros2 action send_goal /kachaka/kachaka_command/execute kachaka_interfaces/action/ExecKachakaCommand "{kachaka_command: {command_type: 7, move_to_location_command_target_location_id: 'L01'}}"
+    ```
+
+> [!NOTE]
+> The simulated robot drives in straight lines and avoids nothing, so it tests an application and never a path.
+
+## 🤖 Real Robot
+
+> [!WARNING]
+> This platform has run against its simulated robot alone, and has not run with a real Kachaka yet.
+> Stay beside the robot for its first motions, with the way clear and a hand near its power button.
+
+> [!IMPORTANT]
+> The bridge moves nothing by itself, but every program on the same domain can move the robot through the action and the two topics above, whose first velocity takes over the robot at once.
+
+1. Enable the Kachaka API in the Kachaka app, on the page `Kachaka API` of the settings of the robot, which also shows its IP address.
+2. Set `OPENROSDE_ROBOT_HOSTNAME` as [Platform Configuration](#️-platform-configuration) shows, then start the container again.
+3. Open the `tmux` session of the real robot, and start the bringup, then RViz:
+
+    ```shell
+    bash ./RUN-TMUX-SESSION.bash #[docker-project] default-realworld
+    ```
+
+The bringup waits up to a minute for the robot, since the nodes of the bridge read it once when they start, and one that loses it stops for good.
+Restart the bringup after the robot was off or out of reach.
+
+## 📋 Launch Files Reference
+
+The [`openrosde_kachaka_launch`](../../ros2/kachaka_colcon_ws/src/openrosde_kachaka_launch/README.md) package lists the launch files of the platform.
+
+## 🧪 FlexBE Behavior
+
+The `openrosde_kachaka_flexbe_behaviors` package provides an example behavior that moves to the location `L01`, speaks, and returns to the charger, with `KachakaCommandState` of `openrosde_kachaka_flexbe_states`.
+
+```shell
+ros2 launch openrosde_launch flexbe_webui_default.launch.xml
+```
+
+Start the bringup, then load the `Kachaka Example Behavior` behavior in the WebUI and start it.
+On another map, set its parameter `location` to the name of a location in the app of the robot, or to an identifier that `/kachaka/layout/locations/list` gives.
+`KachakaCommandState` also sends the robot to a pose of its map, with the command `move_to_pose` and a target such as `1.0,-0.5,1.57`, in meters and radians.
+
+> [!WARNING]
+> The behavior moves the robot as soon as it starts, and it has only run with the simulated robot, so start it on the real one only with a person beside it.
+
+## 🧪 Continuous Integration
+
+- `ci/check-in-container.bash` runs `ci/check-simulated-robot.bash` in a container with no network, which starts the simulated robot and the bridge.
+- `ci/check-simulated-robot.py` checks every topic, a move to a location and to a pose, an unknown location, the control by hand, a cancel, the replacement of a command, and the example behavior.
+- The CI of the core also builds the workspace, checks the robot model through `rosbridge`, and loads every launch entry point of the panes with `ros2 launch --show-args`.

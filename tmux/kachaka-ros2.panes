@@ -1,0 +1,10 @@
+# Panes of the Preferred Robotics Kachaka platform on ROS 2 for 'RUN-TMUX-SESSION.bash', in the window 'robot' of the session.
+# Each line reads '<layouts> <window> <launch-file> [<arg:=value> ...]', where '<layouts>' is '*' or a comma-separated list such as 'default-simulation,default-realworld'.
+# The maker of the Kachaka publishes no simulation, so 'default-simulation' runs a simulated robot on this machine, which counts as a simulation since it cannot reach a real one.
+# The panes of the core on ROS 2, such as the rqt suite and 'rosbridge', come from 'tmux/openrosde-ros2.panes' of the core.
+
+default-simulation  robot  kachaka_bringup_default_simulation.launch.xml
+default-simulation  robot  kachaka_rviz_default_simulation.launch.xml
+
+default-realworld   robot  kachaka_bringup_default_realworld.launch.xml
+default-realworld   robot  kachaka_rviz_default_realworld.launch.xml

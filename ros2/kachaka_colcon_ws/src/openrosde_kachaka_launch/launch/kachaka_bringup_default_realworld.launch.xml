@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<launch>
+
+  <!-- https://github.com/pf-robotics/kachaka-api -->
+  <!-- Upstream default: $(find-pkg-share kachaka_grpc_ros2_bridge)/launch/grpc_ros2_bridge.launch.xml -->
+
+  <arg name="host" default="$(env OPENROSDE_ROBOT_HOSTNAME '')" />
+
+  <!-- Start the bridge to the real robot, which moves nothing by itself, while its topics and its action do. -->
+  <include file="$(find-pkg-share openrosde_kachaka_launch)/launch/kachaka_bridge_default.launch.py">
+    <arg name="host" value="$(var host)" />
+  </include>
+
+</launch>

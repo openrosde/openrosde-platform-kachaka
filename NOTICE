@@ -1,0 +1,14 @@
+OpenRoSDE Platform Kachaka (openrosde-platform-kachaka)
+Copyright 2026 Coarobo GK
+
+This product includes software developed by Coarobo GK (https://coarobo.com/), licensed under the Apache License, Version 2.0, whose text is the file LICENSE.
+
+Third-party software
+
+The Git submodule `ros2/kachaka_colcon_ws/src/kachaka-api` points to `kachaka-api` of Preferred Robotics, Inc. at the tag `v3.18.1`, from https://github.com/pf-robotics/kachaka-api, licensed under the Apache License, Version 2.0.
+
+The patches in `patches/ros2/kachaka_colcon_ws/src/kachaka-api/` modify it: `0001-build-on-lyrical.patch` builds the bridge on ROS 2 Lyrical, `0002-cancel-running-commands.patch` rewrites `kachaka_command_component.cpp` so that a cancel stops the robot at once, `0003-generate-protocol-sources.patch` generates the code of the protocol during the build, `0004-skip-demonstration-packages.patch` leaves the demonstrations out of the build, and `0005-run-streams-in-parallel.patch` runs each stream of the robot beside the others.
+
+The image `kachaka-ros2-devel`, built from `docker/kachaka-ros2-devel/Dockerfile`, installs gRPC (`libgrpc++-dev`, `protobuf-compiler-grpc`, and `python3-grpcio`), from https://github.com/grpc/grpc, licensed under the Apache License, Version 2.0, and Protocol Buffers (`libprotobuf-dev`, `protobuf-compiler`, and `python3-protobuf`), from https://github.com/protocolbuffers/protobuf, licensed under the BSD 3-Clause License.
+
+Kachaka is a product of Preferred Robotics, Inc., which neither endorses nor maintains this repository.

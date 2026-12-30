@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<launch>
+
+  <!-- https://github.com/pf-robotics/kachaka-api -->
+  <!-- Upstream default: $(find-pkg-share kachaka_description)/config/kachaka.rviz -->
+
+  <!-- Display RViz with the layout of upstream, and stop the launch file when it closes. -->
+  <!-- The tool '2D Goal Pose' sends the simulated robot to a pose, as the bridge listens on 'goal_pose' in its namespace. -->
+  <node pkg="rviz2" exec="rviz2" name="rviz" on_exit="shutdown" args="-d $(find-pkg-share kachaka_description)/config/kachaka.rviz">
+    <remap from="/goal_pose" to="/kachaka/goal_pose" />
+  </node>
+
+  <!-- Maximize the RViz window after it opens. -->
+  <executable cmd="$(find-pkg-prefix openrosde_launch)/lib/openrosde_launch/maximize-app-window.bash RViz" />
+
+</launch>

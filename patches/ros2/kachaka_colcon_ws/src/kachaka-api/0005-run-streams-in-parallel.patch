@@ -1,0 +1,65 @@
+diff --git a/ros2/kachaka_grpc_ros2_bridge/launch/grpc_ros2_bridge.launch.xml b/ros2/kachaka_grpc_ros2_bridge/launch/grpc_ros2_bridge.launch.xml
+index a85f24b..682481d 100644
+--- a/ros2/kachaka_grpc_ros2_bridge/launch/grpc_ros2_bridge.launch.xml
++++ b/ros2/kachaka_grpc_ros2_bridge/launch/grpc_ros2_bridge.launch.xml
+@@ -6,8 +6,10 @@
+        default="$(env FRAME_PREFIX)" />
+   <arg name="server_uri"
+        default="localhost:2021" />
++  <!-- Each stream of the robot blocks a thread while it waits, so each node runs in an executor of its own, whatever the number of cores. -->
+   <node_container pkg="rclcpp_components"
+-                  exec="component_container_mt"
++                  exec="component_container"
++                  args="--isolated --executor-type multi-threaded"
+                   name="grpc_ros2_bridge_container"
+                   namespace="$(var namespace)">
+     <composable_node pkg="kachaka_grpc_ros2_bridge"
+diff --git a/ros2/kachaka_grpc_ros2_bridge/src/camera_bridge.hpp b/ros2/kachaka_grpc_ros2_bridge/src/camera_bridge.hpp
+index bf1c5eb..f0a6d42 100644
+--- a/ros2/kachaka_grpc_ros2_bridge/src/camera_bridge.hpp
++++ b/ros2/kachaka_grpc_ros2_bridge/src/camera_bridge.hpp
+@@ -119,6 +119,8 @@ class CameraBridge {
+   void PublishCameraInfo(
+       rclcpp::Publisher<sensor_msgs::msg::CameraInfo>::SharedPtr& publisher,
+       const kachaka_api::RosHeader& header, const std::string& frame_prefix) {
++    // The raw and the compressed image run at the same time and share the info.
++    std::lock_guard<std::mutex> lock(camera_info_mutex_);
+     if (!camera_info_) {
+       camera_info_ = GetCameraInfo(camera_info_last_cursor_);
+     }
+@@ -219,6 +221,7 @@ class CameraBridge {
+   std::unique_ptr<Ros2TopicBridge<GetCompressedImageResponse,
+                                   sensor_msgs::msg::CompressedImage>>
+       compressed_image_bridge_{nullptr};
++  std::mutex camera_info_mutex_;
+   std::atomic_int64_t camera_info_last_cursor_{0};
+   std::optional<sensor_msgs::msg::CameraInfo> camera_info_;
+   rclcpp::Publisher<sensor_msgs::msg::CameraInfo>::SharedPtr
+diff --git a/ros2/kachaka_grpc_ros2_bridge/src/grpc_bridge.hpp b/ros2/kachaka_grpc_ros2_bridge/src/grpc_bridge.hpp
+index 81fcaec..3937c19 100644
+--- a/ros2/kachaka_grpc_ros2_bridge/src/grpc_bridge.hpp
++++ b/ros2/kachaka_grpc_ros2_bridge/src/grpc_bridge.hpp
+@@ -55,8 +55,13 @@ class GrpcBridge {
+     }
+     RCLCPP_INFO(node_->get_logger(), "'%s' bridge starting", node_->get_name());
+     stopped_ = false;
+-    timer_ =
+-        node_->create_wall_timer(kTimerInterval, [this] { TimerCallback(); });
++    // Each callback blocks until the robot has newer data, so a group of its own
++    // keeps the timers of one node, such as those of the raw and the compressed
++    // image of a camera, from starving each other.
++    callback_group_ = node_->create_callback_group(
++        rclcpp::CallbackGroupType::MutuallyExclusive);
++    timer_ = node_->create_wall_timer(
++        kTimerInterval, [this] { TimerCallback(); }, callback_group_);
+     return true;
+   }
+ 
+@@ -134,6 +139,7 @@ class GrpcBridge {
+   rclcpp::Node* node_;
+   GrpcService grpc_service_;
+   std::mutex mutex_;
++  rclcpp::CallbackGroup::SharedPtr callback_group_{nullptr};
+   rclcpp::TimerBase::SharedPtr timer_{nullptr};
+   std::atomic<bool> stopped_{false};
+   GrpcRequestCreation grpc_request_creation_{[]() {

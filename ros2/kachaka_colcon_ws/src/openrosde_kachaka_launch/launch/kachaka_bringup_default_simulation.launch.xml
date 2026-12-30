@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<launch>
+
+  <!-- OpenRoSDE-specific: a simulated Kachaka on this machine in place of the robot, whose maker publishes no simulation, with the same bridge as the real one. -->
+  <!-- Both sides use the loopback address alone, so this launch file never reaches a real robot, whatever the settings say. -->
+
+  <arg name="port" default="26400" />
+  <!-- Factor on the speed of the commands, such as '3.0' for a faster test. -->
+  <arg name="speed_factor" default="1.0" />
+
+  <!-- Start the simulated robot, and stop the launch file when it ends. -->
+  <node pkg="openrosde_kachaka_simulation" exec="simulated_kachaka.py" name="simulated_kachaka" output="screen" on_exit="shutdown" args="--address 127.0.0.1:$(var port) --speed-factor $(var speed_factor)" />
+
+  <!-- Start the bridge once the simulated robot answers. -->
+  <include file="$(find-pkg-share openrosde_kachaka_launch)/launch/kachaka_bridge_default.launch.py">
+    <arg name="host" value="127.0.0.1" />
+    <arg name="port" value="$(var port)" />
+  </include>
+
+</launch>

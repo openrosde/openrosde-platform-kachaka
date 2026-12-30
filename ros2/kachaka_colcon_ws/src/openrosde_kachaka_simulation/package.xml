@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>openrosde_kachaka_simulation</name>
+  <version>1.0.0</version>
+  <description>
+    The 'openrosde_kachaka_simulation' package provides a simulated Preferred Robotics Kachaka, which answers the bridge of the platform in place of a robot.
+  </description>
+  <maintainer email="lotfi@coarobo.com">Lotfi El Hafi</maintainer>
+
+  <license>Apache-2.0</license>
+
+  <url type="website">https://coarobo.com/</url>
+  <url type="repository">https://github.com/openrosde/openrosde-platform-kachaka</url>
+  <url type="bugtracker">https://github.com/openrosde/openrosde-platform-kachaka/issues</url>
+  <author email="lotfi@coarobo.com">Lotfi El Hafi</author>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>protobuf-dev</buildtool_depend>
+
+  <exec_depend>python3-grpcio</exec_depend>
+  <exec_depend>python3-protobuf</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+
+</package>

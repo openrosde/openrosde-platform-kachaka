@@ -1,0 +1,3 @@
+# Launch files of simulations that a script of 'ci/' may start with 'roslaunch' or 'ros2 launch', which 'ci/check-no-motion.bash' of the core reads, one file name per line.
+# 'ci/check-simulated-robot.bash' starts a simulated Kachaka on the loopback address and its bridge, in a container without network.
+kachaka_bringup_default_simulation.launch.xml

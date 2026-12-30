@@ -1,0 +1,14 @@
+# version: "3.9"
+
+################################################################################
+
+# Preferred Robotics Kachaka platform on ROS 2 overlay for OpenRoSDE.
+# Passes Kachaka-specific environment variables to the container.
+
+################################################################################
+
+services:
+  openrosde:
+    environment:
+      # Host name or IP address of the Kachaka.
+      - OPENROSDE_ROBOT_HOSTNAME=${OPENROSDE_ROBOT_HOSTNAME}

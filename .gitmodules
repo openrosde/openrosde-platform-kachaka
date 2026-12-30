@@ -1,0 +1,5 @@
+[submodule "ros2/kachaka_colcon_ws/src/kachaka-api"]
+	path = ros2/kachaka_colcon_ws/src/kachaka-api
+	url = https://github.com/pf-robotics/kachaka-api.git
+	branch = main
+	ignore = dirty
