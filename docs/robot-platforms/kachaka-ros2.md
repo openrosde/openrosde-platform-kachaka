@@ -103,6 +103,7 @@ bash ./RUN-TMUX-SESSION.bash "${USER}" default-simulation
 
 > [!NOTE]
 > The simulated robot drives in straight lines and avoids nothing, so it tests an application and never a path.
+> The simulated robot ignores a velocity that arrives while a command runs, and nobody has tested what the real robot does then.
 
 ## 🤖 Real Robot
 
@@ -111,7 +112,7 @@ bash ./RUN-TMUX-SESSION.bash "${USER}" default-simulation
 > Stay beside the robot for its first motions, with the way clear and a hand near its power button.
 
 > [!IMPORTANT]
-> The bridge moves nothing by itself, but every program on the same domain can move the robot through the action and the two topics above, whose first velocity takes over the robot at once.
+> The bridge moves nothing by itself, but every program on the same domain can move the robot through the action and the two topics above, and the first velocity switches on the manual control of the robot by itself.
 
 1. Enable the Kachaka API in the Kachaka app, on the page `Kachaka API` of the settings of the robot, which also shows its IP address.
 2. Set `OPENROSDE_ROBOT_HOSTNAME` as [Platform Configuration](#️-platform-configuration) shows, then start the container again.
@@ -146,5 +147,5 @@ On another map, set its parameter `location` to the name of a location in the ap
 ## 🧪 Continuous Integration
 
 - `ci/check-in-container.bash` runs `ci/check-simulated-robot.bash` in a container with no network, which starts the simulated robot and the bridge.
-- `ci/check-simulated-robot.py` checks every topic, a move to a location and to a pose, an unknown location, the control by hand, a cancel, also right after a command, the refusal and the replacement of a command, a robot that is silent for some seconds, the example behavior, and the stop of the robot when the bridge ends.
+- `ci/check-simulated-robot.py` checks every topic, a move to a location and to a pose, an unknown location, the control by hand, a cancel, also right after a command, the refusal and the replacement of a command, a robot that is silent for some seconds, the example behavior, the stop of the robot when the bridge ends, and an end of the bridge without a crash.
 - The workflow `test-with-openrosde.yml` also builds the workspace, checks the robot model through `rosbridge`, and resolves every launch entry point of the panes, with the files that it includes and the programs that it runs.

@@ -419,3 +419,19 @@ index b368e12..e899bd4 100644
  };
  
  }  // namespace kachaka::grpc_ros2_bridge
+diff --git a/ros2/kachaka_grpc_ros2_bridge/src/grpc_bridge.hpp b/ros2/kachaka_grpc_ros2_bridge/src/grpc_bridge.hpp
+index 81fcaec..cf920fe 100644
+--- a/ros2/kachaka_grpc_ros2_bridge/src/grpc_bridge.hpp
++++ b/ros2/kachaka_grpc_ros2_bridge/src/grpc_bridge.hpp
+@@ -67,6 +67,11 @@ class GrpcBridge {
+ 
+   void StopAsync() {
+     stopped_ = true;
++    // The timer is gone after a lost connection or an earlier stop, and a bridge
++    // that only sends single calls never has one.
++    if (timer_ == nullptr) {
++      return;
++    }
+     timer_->cancel();
+     timer_.reset();
+     RCLCPP_INFO(node_->get_logger(), "'%s' bridge stopped", node_->get_name());

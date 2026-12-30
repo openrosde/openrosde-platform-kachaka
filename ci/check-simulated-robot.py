@@ -10,9 +10,10 @@
 - that the bridge follows a command through a silence of the robot, and stops the robot once it answers again when a cancel, or the answer to a new command, was lost meanwhile,
 - that the state of FlexBE sends the robot to a pose, and refuses a text that is no pose,
 - that the example behavior of FlexBE goes through its three states, with the identifier and with the name of a location, and fails on an unknown location,
-- and that the robot stops when the bridge ends during a command.
+- that the robot stops when the bridge ends during a command,
+- and that the bridge ends without a crash once the robot is gone, whose nodes then stop streams that ended already.
 
-Usage: check-simulated-robot.py [--behavior-log <file>]
+Usage: check-simulated-robot.py --bridge-log <file> [--behavior-log <file>]
 """
 import argparse
 import contextlib
@@ -52,6 +53,7 @@ import kachaka_api_pb2_grpc as pb_grpc  # noqa: E402
 ROBOT_ADDRESS = "127.0.0.1:26400"
 BRIDGE_PROCESS = b"__node:=grpc_ros2_bridge_container"
 ROBOT_PROCESS = b"simulated_kachaka.py"
+BRIDGE_LOG_NAME = "[component_container-"
 NAMESPACE = "/kachaka/"
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 SENSOR = qos_profile_sensor_data
@@ -335,7 +337,7 @@ class Checker:
                 refused.append(target)
         self.check("refuses a text that is no pose", len(refused) == 4, f"{len(refused)} of 4")
 
-    def check_bridge_end(self):
+    def check_bridge_end(self, bridge_log):
         # End the bridge alone, as 'Ctrl+C' does in its pane, and ask the simulated robot itself, since its topics end with the bridge.
         far = {"command_type": KachakaCommand.MOVE_TO_POSE_COMMAND, "move_to_pose_command_x": FAR_POSE[0], "move_to_pose_command_y": FAR_POSE[1]}
         with grpc.insecure_channel(ROBOT_ADDRESS) as channel:
@@ -356,6 +358,16 @@ class Checker:
             pose = robot.GetRobotPose(pb.GetRequest(), timeout=5).pose
         self.check("stops the robot when the bridge ends", len(pids) == 1 and was_running and stopped and math.dist((pose.x, pose.y), FAR_POSE) > 0.5, f"{len(pids)} processes, after {seconds:.1f} s")
 
+        # The bridge destroys its nodes once the robot is gone, and a crash in one of them would keep the others from stopping the robot.
+        for pid in find_processes(ROBOT_PROCESS):
+            os.kill(pid, signal.SIGKILL)
+
+        def ends():
+            return [line for line in Path(bridge_log).read_text(encoding="utf-8", errors="replace").splitlines() if BRIDGE_LOG_NAME in line and "process has " in line]
+
+        self.wait_until(ends, 20)
+        self.check("ends the bridge without a crash once the robot is gone", len(ends()) == 1 and "process has finished cleanly" in ends()[0], " ".join(ends())[:200])
+
 
 def find_processes(name):
     """Find the processes whose command line holds a text."""
@@ -370,6 +382,7 @@ def spin(node):
 
 def main():
     parser = argparse.ArgumentParser(description="Check the bridge of the Kachaka and the example behavior against the simulated robot.")
+    parser.add_argument("--bridge-log", required=True, help="File that takes the output of the launch file of the bridge.")
     parser.add_argument("--behavior-log", default="/dev/null", help="File that takes the output of the behavior.")
     arguments = parser.parse_args()
 
@@ -385,7 +398,7 @@ def main():
         with open(arguments.behavior_log, "a", encoding="utf-8") as log_file:
             checker.check_behavior(log_file)
             checker.check_state()
-        checker.check_bridge_end()
+        checker.check_bridge_end(arguments.bridge_log)
     print(f"The check of the simulated Kachaka {'failed' if checker.failures else 'passed'}.", flush=True)
     # End the thread of the node before the proxies of FlexBE go, since the process crashes when one of them goes while the thread still waits on it.
     rclpy.try_shutdown()
