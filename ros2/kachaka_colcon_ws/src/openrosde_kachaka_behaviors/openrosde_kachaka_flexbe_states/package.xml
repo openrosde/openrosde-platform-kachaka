@@ -18,9 +18,9 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
 
-  <exec_depend>action_msgs</exec_depend>
   <exec_depend>flexbe_core</exec_depend>
   <exec_depend>kachaka_interfaces</exec_depend>
+  <exec_depend>openrosde_flexbe_states</exec_depend>
   <exec_depend>rclpy</exec_depend>
 
   <export>
