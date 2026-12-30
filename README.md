@@ -17,7 +17,7 @@ It is an extension that OpenRoSDE finds by name once it is cloned into `extensio
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-green)](LICENSE)
 
 > [!WARNING]
-> This platform has run against its simulated robot alone, so keep a person beside a real Kachaka for its first motions.
+> This platform was never tested on a real Kachaka, only with its simulated robot, so keep a person beside the real one for its first motions.
 
 ## 🤖 Robot Platform
 
@@ -76,7 +76,7 @@ Update the platform with `git -C extensions/openrosde-platform-kachaka pull`, th
 | `docker/kachaka-ros2-devel/Dockerfile`            | Platform image `kachaka-ros2-devel`, built on the image `openrosde-base-ros2` of the core.                                                                                                       |
 | `docker/docker-compose-kachaka-ros2.yaml`         | Docker Compose overlay of the platform.                                                                                                                                                          |
 | `ros2/kachaka_colcon_ws/`                         | Colcon workspace with `openrosde_kachaka_launch`, `openrosde_kachaka_simulation`, `openrosde_kachaka_behaviors`, and the Git submodule `kachaka-api` of Preferred Robotics, pinned at `v3.18.1`. |
-| `patches/ros2/kachaka_colcon_ws/src/kachaka-api/` | Patches of the bridge, one of which stops the robot at once on a cancel.                                                                                                                         |
+| `patches/ros2/kachaka_colcon_ws/src/kachaka-api/` | Patches of the bridge, one of which stops the robot on a cancel and when the bridge ends.                                                                                                        |
 | `tmux/kachaka-ros2.panes`                         | Panes of the `tmux` sessions of the platform.                                                                                                                                                    |
 | `ci/check-in-container.bash`                      | Check of the bridge and of the example behavior against the simulated robot, through `ci/check-simulated-robot.bash` and `ci/check-simulated-robot.py`.                                          |
 | `ci/allowed-simulation-launches.txt`              | Launch file of the simulation that the check may start, which the CI of the core reads.                                                                                                          |
