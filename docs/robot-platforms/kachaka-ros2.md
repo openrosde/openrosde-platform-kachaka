@@ -81,6 +81,7 @@ The bridge publishes everything in the namespace `/kachaka`:
 | `/kachaka/goal_pose`                                                      | `geometry_msgs/msg/PoseStamped`                          | **Moves the robot**: pose to reach on the map         |
 
 The robot plans its own path to a location or a pose, so the platform installs no Nav2.
+The bridge publishes no angle of the wheels, so RViz marks `RobotModel` in red for the two frames of the wheels, while the rest of the robot stands where it should.
 
 ## 🧸 Simulated Robot
 
