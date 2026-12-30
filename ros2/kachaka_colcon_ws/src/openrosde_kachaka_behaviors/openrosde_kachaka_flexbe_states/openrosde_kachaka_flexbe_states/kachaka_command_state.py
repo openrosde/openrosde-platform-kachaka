@@ -39,6 +39,7 @@ class KachakaCommandState(EventState):
     Give one command to a Kachaka and wait until the robot has done it.
 
     The state stops the command when it ends before the robot does, such as when an operator stops the behavior.
+    The command replaces any other one that the robot still does, such as one from the app of the robot.
 
     -- command       string  Command of the robot: 'move_to_location', 'move_to_pose', 'return_home', 'dock_shelf', 'undock_shelf', 'move_shelf', 'return_shelf', or 'speak'.
     -- target        string  Location, as its name in the app of the robot or its identifier such as 'L01', or pose on the map as 'x,y,yaw' in meters and radians, or identifier of the shelf, such as 'S01', or text to say, and empty for a command that needs none.
@@ -60,7 +61,8 @@ class KachakaCommandState(EventState):
         if command not in COMMANDS:
             raise ValueError("The Kachaka has no command '%s', but it has %s." % (command, ', '.join("'%s'" % name for name in COMMANDS)))
         command_type, target_field, destination_field = COMMANDS[command]
-        self._goal = ExecKachakaCommand.Goal()
+        # The command replaces the one that the robot does, since the bridge refuses a command that would have to wait.
+        self._goal = ExecKachakaCommand.Goal(cancel_all=True)
         self._goal.kachaka_command.command_type = command_type
         for field, value, name in ((target_field, target, 'target'), (destination_field, destination, 'destination')):
             if (field is None) != (value == ''):

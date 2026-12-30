@@ -1,8 +1,21 @@
+diff --git a/ros2/kachaka_grpc_ros2_bridge/src/component/goal_pose_component.cpp b/ros2/kachaka_grpc_ros2_bridge/src/component/goal_pose_component.cpp
+index 131257f..f0a0ff0 100644
+--- a/ros2/kachaka_grpc_ros2_bridge/src/component/goal_pose_component.cpp
++++ b/ros2/kachaka_grpc_ros2_bridge/src/component/goal_pose_component.cpp
+@@ -53,6 +53,8 @@ class GoalPoseComponent : public rclcpp::Node {
+     double roll, pitch, yaw;
+     m.getRPY(roll, pitch, yaw);
+     goal.kachaka_command.move_to_pose_command_yaw = yaw;
++    // A new pose replaces the one that the robot drives to.
++    goal.cancel_all = true;
+     exec_kachaka_command_client_->async_send_goal(goal);
+     RCLCPP_INFO(get_logger(), "sent goal_pose (%.3f, %.3f, %.3f)",
+                 goal.kachaka_command.move_to_pose_command_x,
 diff --git a/ros2/kachaka_grpc_ros2_bridge/src/component/kachaka_command_component.cpp b/ros2/kachaka_grpc_ros2_bridge/src/component/kachaka_command_component.cpp
-index b368e12..7e47525 100644
+index b368e12..43f0f7e 100644
 --- a/ros2/kachaka_grpc_ros2_bridge/src/component/kachaka_command_component.cpp
 +++ b/ros2/kachaka_grpc_ros2_bridge/src/component/kachaka_command_component.cpp
-@@ -10,8 +10,13 @@
+@@ -10,8 +10,14 @@
  // See the License for the specific language governing permissions and
  // limitations under the License.
  
@@ -12,11 +25,12 @@ index b368e12..7e47525 100644
 +#include <list>
 +#include <mutex>
 +#include <optional>
++#include <set>
 +#include <string>
  #include <thread>
  
  #include <grpcpp/grpcpp.h>
-@@ -21,26 +26,15 @@
+@@ -21,26 +27,15 @@
  #include <rclcpp_components/register_node_macro.hpp>
  
  #include "../converter/kachaka_command.hpp"
@@ -47,7 +61,7 @@ index b368e12..7e47525 100644
  
  class KachakaCommandComponent : public rclcpp::Node {
   public:
-@@ -51,21 +45,6 @@ class KachakaCommandComponent : public rclcpp::Node {
+@@ -51,21 +46,6 @@ class KachakaCommandComponent : public rclcpp::Node {
      stub_ = GetSharedStub(declare_parameter("server_uri", ""));
  
      using namespace std::placeholders;
@@ -69,53 +83,67 @@ index b368e12..7e47525 100644
      action_server_ = rclcpp_action::create_server<ExecKachakaCommand>(
          this, "~/execute",
          std::bind(&KachakaCommandComponent::HandleGoal, this, _1, _2),
-@@ -73,8 +52,9 @@ class KachakaCommandComponent : public rclcpp::Node {
+@@ -73,43 +53,52 @@ class KachakaCommandComponent : public rclcpp::Node {
          std::bind(&KachakaCommandComponent::HandleAccepted, this, _1));
    }
    ~KachakaCommandComponent() override {
 -    if (wait_for_completion_future_.valid()) {
 -      wait_for_completion_future_.wait();
 +    stopping_ = true;
-+    for (auto& future : wait_for_completion_futures_) {
++    for (auto& future : execution_futures_) {
 +      future.wait();
      }
    }
  
-@@ -84,32 +64,31 @@ class KachakaCommandComponent : public rclcpp::Node {
+   KachakaCommandComponent(const KachakaCommandComponent&) = delete;
+   KachakaCommandComponent& operator=(const KachakaCommandComponent&) = delete;
+ 
++  // Refuse a command that would wait behind another one, since the robot would
++  // start it later, when no goal can cancel it any more.
    rclcpp_action::GoalResponse HandleGoal(
        [[maybe_unused]] const rclcpp_action::GoalUUID& uuid,
-       [[maybe_unused]] std::shared_ptr<const ExecKachakaCommand::Goal> goal) {
+-      [[maybe_unused]] std::shared_ptr<const ExecKachakaCommand::Goal> goal) {
 -    std::lock_guard<std::mutex> lock(mutex_);
++      std::shared_ptr<const ExecKachakaCommand::Goal> goal) {
++    if (not goal->cancel_all) {
++      const auto running = GetRunningCommand();
++      if (not running.has_value()) {
++        RCLCPP_WARN(get_logger(), "refused a command: the robot is silent");
++        return rclcpp_action::GoalResponse::REJECT;
++      }
++      if (not running->empty()) {
++        RCLCPP_WARN(get_logger(),
++                    "refused a command: another one runs, and only "
++                    "'cancel_all' replaces it");
++        return rclcpp_action::GoalResponse::REJECT;
++      }
++    }
      return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
    }
  
 +  // Ask the robot to stop at once. The thread that waits for the command then
 +  // reports the goal as canceled, once the robot gives the result.
    rclcpp_action::CancelResponse HandleCancel(
--      const std::shared_ptr<rclcpp_action::ServerGoalHandle<ExecKachakaCommand>>
-+      [[maybe_unused]] const std::shared_ptr<
-+          rclcpp_action::ServerGoalHandle<ExecKachakaCommand>>
+       const std::shared_ptr<rclcpp_action::ServerGoalHandle<ExecKachakaCommand>>
            goal_handle) {
 -    std::lock_guard<std::mutex> lock(mutex_);
 -    kachaka_api::EmptyRequest request;
-+    grpc::ClientContext context;
-+    context.set_deadline(std::chrono::system_clock::now() + kCallTimeout);
-+    const kachaka_api::EmptyRequest request;
-     kachaka_api::CancelCommandResponse response;
+-    kachaka_api::CancelCommandResponse response;
 -    grpc::Status status = cancel_command_bridge_->CallSync(request, &response);
 -    if (not status.ok()) {
-+    const grpc::Status status =
-+        stub_->CancelCommand(&context, request, &response);
-+    if (not status.ok() or not response.result().success()) {
-+      RCLCPP_ERROR(get_logger(), "CancelCommand: failed");
-       return rclcpp_action::CancelResponse::REJECT;
+-      return rclcpp_action::CancelResponse::REJECT;
++    {
++      std::lock_guard<std::mutex> lock(mutex_);
++      canceled_goals_.insert(goal_handle->get_goal_id());
      }
 -
 -    auto result = std::make_shared<ExecKachakaCommand::Result>();
 -    result->success = response.result().success();
 -    result->error_code = response.result().error_code();
 -    goal_handle->canceled(result);
-     return rclcpp_action::CancelResponse::ACCEPT;
+-    return rclcpp_action::CancelResponse::ACCEPT;
++    return CancelRunningCommand() ? rclcpp_action::CancelResponse::ACCEPT
++                                  : rclcpp_action::CancelResponse::REJECT;
    }
  
    void HandleAccepted(
@@ -125,41 +153,99 @@ index b368e12..7e47525 100644
      RCLCPP_INFO(get_logger(), "executing command_type #%d",
                  goal_handle->get_goal()->kachaka_command.command_type);
      auto action =
-@@ -129,7 +108,10 @@ class KachakaCommandComponent : public rclcpp::Node {
-     request.set_cancel_all(goal_handle->get_goal()->cancel_all);
+@@ -124,102 +113,172 @@ class KachakaCommandComponent : public rclcpp::Node {
+       return;
+     }
+ 
++    // Start each command and wait for it in its own thread, so that a cancel
++    // request or a new command never waits for the robot.
++    std::lock_guard<std::mutex> lock(mutex_);
++    execution_futures_.remove_if([](const std::future<void>& future) {
++      return future.wait_for(std::chrono::seconds(0)) ==
++             std::future_status::ready;
++    });
++    execution_futures_.push_back(std::async(
++        std::launch::async, [this, goal_handle, command = action.value()] {
++          Execute(goal_handle, command);
++          std::lock_guard<std::mutex> lock(mutex_);
++          canceled_goals_.erase(goal_handle->get_goal_id());
++        }));
++  }
++
++ private:
++  void Execute(
++      const std::shared_ptr<rclcpp_action::ServerGoalHandle<ExecKachakaCommand>>
++          goal_handle,
++      const kachaka_api::Command& command) {
+     kachaka_api::StartCommandRequest request;
+-    request.mutable_command()->CopyFrom(action.value());
+-    request.set_cancel_all(goal_handle->get_goal()->cancel_all);
++    request.mutable_command()->CopyFrom(command);
++    // Never let the robot queue the command, even when another one started
++    // since the goal was accepted.
++    request.set_cancel_all(true);
      request.set_tts_on_success(goal_handle->get_goal()->tts_on_success);
      kachaka_api::StartCommandResponse response;
 -    grpc::Status status = start_command_bridge_->CallSync(request, &response);
+-    if (not status.ok() or not response.result().success()) {
 +    grpc::ClientContext context;
 +    context.set_deadline(std::chrono::system_clock::now() + kCallTimeout);
 +    const grpc::Status status =
 +        stub_->StartCommand(&context, request, &response);
-     if (not status.ok() or not response.result().success()) {
++    if (not status.ok()) {
        RCLCPP_WARN(get_logger(), "StartCommand: failed");
-       auto result = std::make_shared<ExecKachakaCommand::Result>();
-@@ -144,82 +126,109 @@ class KachakaCommandComponent : public rclcpp::Node {
+-      auto result = std::make_shared<ExecKachakaCommand::Result>();
+-      if (not status.ok()) {
+-        result->success = status.ok();
+-        result->error_code = status.error_code();
+-      } else {
+-        result->success = response.result().success();
+-        result->error_code = response.result().error_code();
+-      }
+-      goal_handle->abort(result);
++      // The robot may have started the command without its answer arriving.
++      CancelRunningCommand();
++      Finish(goal_handle, false, status.error_code());
        return;
      }
++    if (not response.result().success()) {
++      RCLCPP_WARN(get_logger(), "StartCommand: failed");
++      Finish(goal_handle, false, response.result().error_code());
++      return;
++    }
++    if (IsCanceled(goal_handle)) {
++      // The cancel request may have reached the robot before the command did.
++      CancelRunningCommand();
++    }
++    WaitForCompletion(goal_handle, response.command_id());
++  }
++
++  bool IsCanceled(
++      const std::shared_ptr<rclcpp_action::ServerGoalHandle<ExecKachakaCommand>>
++          goal_handle) {
++    std::lock_guard<std::mutex> lock(mutex_);
++    return canceled_goals_.count(goal_handle->get_goal_id()) > 0;
++  }
  
 -    wait_for_completion_future_ =
 -        std::async(std::launch::async,
 -                   std::bind(&KachakaCommandComponent::WaitForCompletion, this,
 -                             goal_handle));
-+    // Wait for each command in its own thread, so that a cancel request or a
-+    // new command never waits for the end of the command that runs.
-+    std::lock_guard<std::mutex> lock(mutex_);
-+    wait_for_completion_futures_.remove_if([](const std::future<void>& future) {
-+      return future.wait_for(std::chrono::seconds(0)) ==
-+             std::future_status::ready;
-+    });
-+    wait_for_completion_futures_.push_back(std::async(
-+        std::launch::async,
-+        [this, goal_handle, command_id = response.command_id()] {
-+          WaitForCompletion(goal_handle, command_id);
-+        }));
++  bool CancelRunningCommand() {
++    grpc::ClientContext context;
++    context.set_deadline(std::chrono::system_clock::now() + kCallTimeout);
++    const kachaka_api::EmptyRequest request;
++    kachaka_api::CancelCommandResponse response;
++    const grpc::Status status =
++        stub_->CancelCommand(&context, request, &response);
++    if (not status.ok() or not response.result().success()) {
++      RCLCPP_ERROR(get_logger(), "CancelCommand: failed");
++      return false;
++    }
++    return true;
    }
  
-  private:
+- private:
 -  bool WaitForCommandState(
 -      const std::shared_ptr<
 -          rclcpp_action::ServerGoalHandle<ExecKachakaCommand>>& goal_handle,
@@ -198,9 +284,9 @@ index b368e12..7e47525 100644
 -      if (response.state() == action_state) {
 -        break;
 -      }
-+  // Tell whether the robot runs the command. Return 'nullopt' when the robot
-+  // does not answer.
-+  std::optional<bool> IsRunning(const std::string& command_id) {
++  // Get the command that the robot runs, which is empty when it runs none.
++  // Return 'nullopt' when the robot does not answer.
++  std::optional<std::string> GetRunningCommand() {
 +    grpc::ClientContext context;
 +    context.set_deadline(std::chrono::system_clock::now() + kPollTimeout);
 +    const kachaka_api::GetRequest request;
@@ -211,8 +297,9 @@ index b368e12..7e47525 100644
 -
 -    return true;
 +    return response.state() ==
-+               kachaka_api::CommandState::COMMAND_STATE_RUNNING and
-+           response.command_id() == command_id;
++                   kachaka_api::CommandState::COMMAND_STATE_RUNNING
++               ? response.command_id()
++               : "";
    }
  
    void WaitForCompletion(
@@ -244,7 +331,7 @@ index b368e12..7e47525 100644
 +      // Give up on a command that the robot neither runs nor gives a result
 +      // for, such as one that another client replaced.
 +      const auto now = std::chrono::steady_clock::now();
-+      if (IsRunning(command_id).value_or(false)) {
++      if (GetRunningCommand().value_or("") == command_id) {
 +        last_seen = now;
 +      } else if (now - last_seen > kLostCommandTimeout) {
 +        RCLCPP_ERROR(get_logger(),
@@ -252,6 +339,10 @@ index b368e12..7e47525 100644
 +        Finish(goal_handle, false, 0);
 +        return;
 +      }
++    }
++    // The bridge ends, so nobody could cancel the command any more.
++    if (GetRunningCommand().value_or(command_id) == command_id) {
++      CancelRunningCommand();
      }
 +  }
  
@@ -271,7 +362,8 @@ index b368e12..7e47525 100644
 +    // A command that was canceled fails on the robot slightly before the goal
 +    // enters its canceling state.
 +    const auto deadline = std::chrono::steady_clock::now() + kPollTimeout;
-+    while (rclcpp::ok() and not goal_handle->is_canceling() and
++    while (rclcpp::ok() and IsCanceled(goal_handle) and
++           not goal_handle->is_canceling() and
 +           std::chrono::steady_clock::now() < deadline) {
 +      std::this_thread::sleep_for(kCancelingPollInterval);
 +    }
@@ -299,7 +391,8 @@ index b368e12..7e47525 100644
        kachaka_interfaces::action::ExecKachakaCommand>::SharedPtr action_server_{
        nullptr};
 -  std::future<void> wait_for_completion_future_;
-+  std::list<std::future<void>> wait_for_completion_futures_;
++  std::set<rclcpp_action::GoalUUID> canceled_goals_;
++  std::list<std::future<void>> execution_futures_;
  };
  
  }  // namespace kachaka::grpc_ros2_bridge

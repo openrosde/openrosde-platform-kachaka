@@ -5,24 +5,31 @@
 - that every topic of the bridge brings data, with the map, the locations, the laser scan, the images, and the transforms,
 - that a command to a location moves the robot there, and that an unknown location is refused with the error of the robot,
 - that the robot follows '/kachaka/manual_control/cmd_vel', and stops when nothing arrives any more,
-- that a cancel stops the robot at once, while the bridge keeps running and takes the next command, and that a command with 'cancel_all' replaces the one that runs,
+- that a cancel stops the robot at once, while the bridge keeps running and takes the next command,
+- that the bridge refuses a command that would wait behind another one, and that a command with 'cancel_all' or a pose of RViz replaces the one that runs,
 - that the state of FlexBE sends the robot to a pose, and refuses a text that is no pose,
-- and that the example behavior of FlexBE goes through its three states, with the identifier and with the name of a location, and fails on an unknown location.
+- that the example behavior of FlexBE goes through its three states, with the identifier and with the name of a location, and fails on an unknown location,
+- and that the robot stops when the bridge ends during a command.
 
 Usage: check-simulated-robot.py [--behavior-log <file>]
 """
 import argparse
 import contextlib
 import math
+import os
+import signal
 import sys
 import threading
 import time
+from pathlib import Path
 
+import grpc
 import rclpy
+from ament_index_python.packages import get_package_prefix
 from action_msgs.msg import GoalStatus
 from diagnostic_msgs.msg import DiagnosticArray
 from flexbe_core.proxy import shutdown_proxies
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import PoseStamped, Twist
 from kachaka_interfaces.action import ExecKachakaCommand
 from kachaka_interfaces.msg import KachakaCommand, LocationList, ObjectDetectionListStamped, ShelfList
 from nav_msgs.msg import OccupancyGrid, Odometry
@@ -35,6 +42,14 @@ from sensor_msgs.msg import BatteryState, CameraInfo, CompressedImage, Image, Im
 from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
 
+# Find the modules that the simulated robot brings for its interface.
+sys.path.insert(0, str(Path(get_package_prefix("openrosde_kachaka_simulation")) / "lib" / "openrosde_kachaka_simulation" / "generated"))
+
+import kachaka_api_pb2 as pb  # noqa: E402
+import kachaka_api_pb2_grpc as pb_grpc  # noqa: E402
+
+ROBOT_ADDRESS = "127.0.0.1:26400"
+BRIDGE_PROCESS = b"__node:=grpc_ros2_bridge_container"
 NAMESPACE = "/kachaka/"
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 SENSOR = qos_profile_sensor_data
@@ -80,6 +95,7 @@ class Checker:
         for topic, (message_type, qos) in TOPICS.items():
             self.node.create_subscription(message_type, topic if topic.startswith("/") else NAMESPACE + topic, lambda message, topic=topic: self.record(topic, message), qos)
         self.velocity = self.node.create_publisher(Twist, NAMESPACE + "manual_control/cmd_vel", SENSOR)
+        self.goal_pose = self.node.create_publisher(PoseStamped, NAMESPACE + "goal_pose", 5)
         self.commands = ActionClient(self.node, ExecKachakaCommand, NAMESPACE + "kachaka_command/execute")
 
     def record(self, topic, message):
@@ -169,8 +185,41 @@ class Checker:
         count = self.counts["lidar/scan"]
         self.check("keeps the bridge running after a cancel", self.wait_until(lambda: self.counts["lidar/scan"] > count + 5, 5))
 
-        # Replace a command that runs, since the bridge otherwise leaves it to the robot what happens to the first.
-        self.send(**far)
+        # A command that waits behind another one would start later, when no goal can cancel it any more.
+        running = self.send(**far)
+        time.sleep(1)
+        waiting = self.send(command_type=KachakaCommand.RETURN_HOME_COMMAND)
+        refused = waiting is not None and not waiting.accepted
+        self.wait_for(running.cancel_goal_async(), 30)
+        self.end_status(running, 10)
+        time.sleep(0.5)
+        stopped = self.position()
+        time.sleep(1)
+        self.check("refuses a command that would wait behind another one", refused and math.dist(stopped, self.position()) < 0.005, f"{math.dist(stopped, self.position()):.2f} m after the cancel")
+
+        # A cancel right after a command reaches the robot before or after the command does, and stops it in both cases.
+        early = []
+        for _ in range(5):
+            handle = self.send(cancel_all=True, **far)
+            self.wait_for(handle.cancel_goal_async(), 30)
+            early.append(self.end_status(handle, 10)[0])
+        time.sleep(0.5)
+        stopped = self.position()
+        time.sleep(1)
+        self.check("stops the robot on a cancel right after the command", early == [GoalStatus.STATUS_CANCELED] * 5 and math.dist(stopped, self.position()) < 0.005, f"{early}")
+
+        # Replace a command that runs, with a command and with the pose of RViz.
+        replaced = self.send(**far)
+        time.sleep(1)
+        pose = PoseStamped()
+        pose.header.frame_id = "map"
+        pose.pose.position.x, pose.pose.position.y = L02
+        pose.pose.orientation.w = 1.0
+        self.goal_pose.publish(pose)
+        status = self.end_status(replaced, 10)
+        arrived = self.wait_until(lambda: math.dist(self.position(), L02) < 0.05, 30)
+        self.check("replaces a command that runs with a pose of RViz", status[0] == GoalStatus.STATUS_ABORTED and arrived)
+        self.send(cancel_all=True, **far)
         time.sleep(1)
         status = self.end_status(self.send(cancel_all=True, command_type=KachakaCommand.RETURN_HOME_COMMAND), 30)
         time.sleep(0.3)
@@ -220,6 +269,27 @@ class Checker:
                 refused.append(target)
         self.check("refuses a text that is no pose", len(refused) == 4, f"{len(refused)} of 4")
 
+    def check_bridge_end(self):
+        # End the bridge alone, as 'Ctrl+C' does in its pane, and ask the simulated robot itself, since its topics end with the bridge.
+        far = {"command_type": KachakaCommand.MOVE_TO_POSE_COMMAND, "move_to_pose_command_x": FAR_POSE[0], "move_to_pose_command_y": FAR_POSE[1]}
+        with grpc.insecure_channel(ROBOT_ADDRESS) as channel:
+            robot = pb_grpc.KachakaApiStub(channel)
+
+            def is_running():
+                return robot.GetCommandState(pb.GetRequest(), timeout=5).state == pb.COMMAND_STATE_RUNNING
+
+            self.send(cancel_all=True, **far)
+            time.sleep(1)
+            was_running = is_running()
+            pids = [int(path.parent.name) for path in Path("/proc").glob("[0-9]*/cmdline") if BRIDGE_PROCESS in path.read_bytes()]
+            for pid in pids:
+                os.kill(pid, signal.SIGINT)
+            asked_time = time.monotonic()
+            stopped = self.wait_until(lambda: not is_running(), 5)
+            seconds = time.monotonic() - asked_time
+            pose = robot.GetRobotPose(pb.GetRequest(), timeout=5).pose
+        self.check("stops the robot when the bridge ends", len(pids) == 1 and was_running and stopped and math.dist((pose.x, pose.y), FAR_POSE) > 0.5, f"{len(pids)} processes, after {seconds:.1f} s")
+
 
 def spin(node):
     """Answer the callbacks of the node until ROS shuts down."""
@@ -243,6 +313,7 @@ def main():
         with open(arguments.behavior_log, "a", encoding="utf-8") as log_file:
             checker.check_behavior(log_file)
             checker.check_state()
+        checker.check_bridge_end()
     print(f"The check of the simulated Kachaka {'failed' if checker.failures else 'passed'}.", flush=True)
     # End the thread of the node before the proxies of FlexBE go, since the process crashes when one of them goes while the thread still waits on it.
     rclpy.try_shutdown()
