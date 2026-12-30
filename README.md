@@ -39,6 +39,8 @@ The layout `default-simulation` runs a simulated robot on the development machin
     bash ./SETUP-DEVEL-MACHINE.bash
     ```
 
+    Reboot the machine, or log out and in again, so that your account may use Docker, then go back into `openrosde/`.
+
 2. Clone this platform into `extensions/` of the core:
 
     ```shell

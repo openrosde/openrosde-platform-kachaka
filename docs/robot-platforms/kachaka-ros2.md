@@ -88,7 +88,7 @@ The bridge publishes no angle of the wheels, so RViz marks `RobotModel` in red f
 ## 🧸 Simulated Robot
 
 The maker of the Kachaka publishes no simulation, so the platform brings its own, `openrosde_kachaka_simulation`, a simulated robot without physics that answers the same bridge over the same protocol on this machine alone.
-Open the `tmux` session of the simulated robot, whose panes start the bringup and RViz, each after a key press:
+Open the `tmux` session of the simulated robot, whose panes start the bringup and RViz, each after you press `l`:
 
 ```shell
 bash ./RUN-TMUX-SESSION.bash "${USER}" default-simulation
