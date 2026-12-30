@@ -65,4 +65,4 @@ trap openrosde-kachaka-stop-started-processes EXIT
 echo "Starting the simulated Kachaka and its bridge, with no network..."
 setsid ros2 launch openrosde_kachaka_launch kachaka_bringup_default_simulation.launch.xml speed_factor:=3.0 < /dev/null > "${OPENROSDE_KACHAKA_LAUNCH_LOG_FILE}" 2>&1 &
 OPENROSDE_KACHAKA_STARTED_PIDS+=($!)
-timeout 240 python3 "${OPENROSDE_KACHAKA_CI_DIR}/check-simulated-robot.py" --behavior-log "${OPENROSDE_KACHAKA_BEHAVIOR_LOG_FILE}"
+timeout 300 python3 "${OPENROSDE_KACHAKA_CI_DIR}/check-simulated-robot.py" --behavior-log "${OPENROSDE_KACHAKA_BEHAVIOR_LOG_FILE}"

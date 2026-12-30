@@ -7,6 +7,7 @@
 - that the robot follows '/kachaka/manual_control/cmd_vel', and stops when nothing arrives any more,
 - that a cancel stops the robot at once, while the bridge keeps running and takes the next command,
 - that the bridge refuses a command that would wait behind another one, and that a command with 'cancel_all' or a pose of RViz replaces the one that runs,
+- that the bridge follows a command through a silence of the robot, and stops the robot once it answers again when a cancel, or the answer to a new command, was lost meanwhile,
 - that the state of FlexBE sends the robot to a pose, and refuses a text that is no pose,
 - that the example behavior of FlexBE goes through its three states, with the identifier and with the name of a location, and fails on an unknown location,
 - and that the robot stops when the bridge ends during a command.
@@ -50,6 +51,7 @@ import kachaka_api_pb2_grpc as pb_grpc  # noqa: E402
 
 ROBOT_ADDRESS = "127.0.0.1:26400"
 BRIDGE_PROCESS = b"__node:=grpc_ros2_bridge_container"
+ROBOT_PROCESS = b"simulated_kachaka.py"
 NAMESPACE = "/kachaka/"
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 SENSOR = qos_profile_sensor_data
@@ -82,6 +84,10 @@ TOPICS = {
 LOCATION_IDS = ["home", "L01", "L02", "S01_home"]
 L02 = (1.0, -1.0)
 FAR_POSE = (4.0, 1.5)
+
+# Time that the robot stays silent, in seconds: longer than the bridge waits for a lost command, and than it takes to send a command and to cancel it once.
+SILENCE_SECONDS = 7
+LONG_SILENCE_SECONDS = 12
 
 
 class Checker:
@@ -225,6 +231,66 @@ class Checker:
         time.sleep(0.3)
         self.check("replaces a command that runs with 'cancel_all'", status[0] == GoalStatus.STATUS_SUCCEEDED and math.dist(self.position(), (0, 0)) < 0.05)
 
+    @contextlib.contextmanager
+    def silence(self, seconds):
+        # Hold the process of the simulated robot, whose calls then get no answer, as when the network fails, and which goes on with its command afterwards.
+        pids = find_processes(ROBOT_PROCESS)
+        for pid in pids:
+            os.kill(pid, signal.SIGSTOP)
+        deadline = time.monotonic() + seconds
+        try:
+            yield
+            time.sleep(max(0.0, deadline - time.monotonic()))
+        finally:
+            for pid in pids:
+                os.kill(pid, signal.SIGCONT)
+
+    def check_silence(self):
+        far = {"command_type": KachakaCommand.MOVE_TO_POSE_COMMAND, "move_to_pose_command_x": FAR_POSE[0], "move_to_pose_command_y": FAR_POSE[1]}
+
+        def measure_stop():
+            # Ask the simulated robot itself, since the topics of the bridge need a moment to come back after a silence.
+            with grpc.insecure_channel(ROBOT_ADDRESS) as channel:
+                robot = pb_grpc.KachakaApiStub(channel)
+                poses = []
+                for _ in range(2):
+                    time.sleep(0.5)
+                    pose = robot.GetRobotPose(pb.GetRequest(), timeout=5).pose
+                    poses.append((pose.x, pose.y))
+            moved, left = math.dist(*poses), math.dist(poses[1], FAR_POSE)
+            return moved < 0.005 and left > 0.5, f"{moved:.2f} m after the end, {left:.2f} m before the goal"
+
+        # A goal that ended during the silence would leave a robot that nothing stops.
+        handle = self.send(cancel_all=True, **far)
+        result = handle.get_result_async()
+        time.sleep(1)
+        with self.silence(SILENCE_SECONDS):
+            pass
+        time.sleep(0.5)
+        still_open = not result.done()
+        self.wait_for(handle.cancel_goal_async(), 10)
+        status = self.end_status(handle, 10)
+        stopped, detail = measure_stop()
+        self.check(f"follows a command through {SILENCE_SECONDS} s without an answer of the robot", still_open and status[0] == GoalStatus.STATUS_CANCELED and stopped, f"status {status[0]}, {detail}")
+
+        # The request to stop never arrives, so the bridge sends another one by itself.
+        handle = self.send(cancel_all=True, **far)
+        time.sleep(1)
+        with self.silence(SILENCE_SECONDS):
+            handle.cancel_goal_async()
+        status = self.end_status(handle, 10)
+        stopped, detail = measure_stop()
+        self.check("stops the robot after a cancel that got lost", status[0] == GoalStatus.STATUS_CANCELED and stopped, f"status {status[0]}, {detail}")
+
+        # The robot starts the command late, and neither its answer nor the first request to stop arrives.
+        with self.silence(LONG_SILENCE_SECONDS):
+            handle = self.send(cancel_all=True, **far)
+        status = self.end_status(handle, 10)
+        stopped, detail = measure_stop()
+        self.check("stops the robot after a command whose answer got lost", status[0] == GoalStatus.STATUS_ABORTED and stopped, f"status {status[0]}, {detail}")
+        self.end_status(self.send(cancel_all=True, command_type=KachakaCommand.RETURN_HOME_COMMAND), 30)
+        time.sleep(0.3)
+
     def check_behavior(self, log_file):
         # Run the behavior in this process, as the engine of FlexBE does, without the engine, whose start the motion guard of the CI refuses.
         for location, wanted in (("L01", "finished"), ("Meeting table", "finished"), ("nowhere", "failed")):
@@ -281,7 +347,7 @@ class Checker:
             self.send(cancel_all=True, **far)
             time.sleep(1)
             was_running = is_running()
-            pids = [int(path.parent.name) for path in Path("/proc").glob("[0-9]*/cmdline") if BRIDGE_PROCESS in path.read_bytes()]
+            pids = find_processes(BRIDGE_PROCESS)
             for pid in pids:
                 os.kill(pid, signal.SIGINT)
             asked_time = time.monotonic()
@@ -289,6 +355,11 @@ class Checker:
             seconds = time.monotonic() - asked_time
             pose = robot.GetRobotPose(pb.GetRequest(), timeout=5).pose
         self.check("stops the robot when the bridge ends", len(pids) == 1 and was_running and stopped and math.dist((pose.x, pose.y), FAR_POSE) > 0.5, f"{len(pids)} processes, after {seconds:.1f} s")
+
+
+def find_processes(name):
+    """Find the processes whose command line holds a text."""
+    return [int(path.parent.name) for path in Path("/proc").glob("[0-9]*/cmdline") if name in path.read_bytes()]
 
 
 def spin(node):
@@ -310,6 +381,7 @@ def main():
         checker.check_commands()
         checker.check_manual_control()
         checker.check_cancel()
+        checker.check_silence()
         with open(arguments.behavior_log, "a", encoding="utf-8") as log_file:
             checker.check_behavior(log_file)
             checker.check_state()

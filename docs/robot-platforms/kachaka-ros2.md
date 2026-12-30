@@ -56,6 +56,8 @@ The patched bridge handles one command at a time:
 - A command that arrives while another one runs is refused, since the robot would otherwise keep it and start it after a cancel.
 - A command with `cancel_all: true` replaces the one that runs, as a pose from RViz does.
 - A cancel stops the robot, also right after the command was sent.
+- A robot that does not answer, such as one out of reach of the Wi-Fi, keeps its command open, and the bridge stops it as soon as it answers again when a cancel came meanwhile.
+- A command stays open as long as the robot is silent, so an application that has to give up earlier needs a time limit of its own.
 - `Ctrl+C` in the pane of the bringup stops the command that runs before the bridge ends.
 
 > [!CAUTION]
@@ -144,5 +146,5 @@ On another map, set its parameter `location` to the name of a location in the ap
 ## 🧪 Continuous Integration
 
 - `ci/check-in-container.bash` runs `ci/check-simulated-robot.bash` in a container with no network, which starts the simulated robot and the bridge.
-- `ci/check-simulated-robot.py` checks every topic, a move to a location and to a pose, an unknown location, the control by hand, a cancel, also right after a command, the refusal and the replacement of a command, the example behavior, and the stop of the robot when the bridge ends.
+- `ci/check-simulated-robot.py` checks every topic, a move to a location and to a pose, an unknown location, the control by hand, a cancel, also right after a command, the refusal and the replacement of a command, a robot that is silent for some seconds, the example behavior, and the stop of the robot when the bridge ends.
 - The workflow `test-with-openrosde.yml` also builds the workspace, checks the robot model through `rosbridge`, and resolves every launch entry point of the panes, with the files that it includes and the programs that it runs.
