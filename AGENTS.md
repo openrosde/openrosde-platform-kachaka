@@ -26,7 +26,7 @@ Another section of this file can add to these rules or name an exception, and th
 ### Permission & Review
 
 - Ask the person you work for before every `git add`, `git commit`, `git push`, `git merge`, `git rebase`, `git reset`, and branch deletion, and show the diff first.
-- Ask before opening, editing, closing, or merging an issue or a pull request, and before publishing a tag or a release, since everything here is public.
+- Ask before opening, editing, closing, or merging an issue or a pull request, before publishing a tag or a release, and before raising a version, since everything here is public.
 - Treat a permission as given for one change only, never for the next one, and never a finished task as permission to commit it.
 - Leave every change in the working tree until a person has reviewed it, then summarize what changed and propose the commit message.
 - Check `git status` and the current branch before starting, and ask before switching branches in a working tree that holds changes you did not make.
@@ -42,8 +42,9 @@ Another section of this file can add to these rules or name an exception, and th
 ### Branches & Commits
 
 - Land every change on `dev`, through a pull request from a branch of its own that starts from the latest `dev` of the remote.
-- Leave `main` to the maintainers, since it holds the released or published state, and `dev` reaches it only through a pull request that a maintainer asks for, such as the one of a release.
+- Leave `main` to the maintainers, since it is the default branch and holds only what is released or published, and `dev` reaches it only through a pull request that a maintainer asks for, such as the one of a release.
 - Never push to `dev` or `main`, which change only through pull requests, since GitHub does not stop the account of a maintainer.
+- Never delete `main` or `dev`, the two permanent branches of every repository.
 - Never force push to `dev` or `main`, and never rewrite published history.
 - Write a commit message as a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/), `type: subject` or `type(scope): subject`, with one of the types `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, or `revert`, and an imperative, lowercase subject with no final period.
 - Mark a breaking change with `!` after the type and a `BREAKING CHANGE:` footer.
@@ -58,20 +59,22 @@ Another section of this file can add to these rules or name an exception, and th
 
 - Read the Shared Workflow before opening a pull request or an issue, in `CONTRIBUTING.md` of this repository, or, where it holds none, in the default of the organization, at https://github.com/openrosde/.github/blob/main/CONTRIBUTING.md.
 - Title a pull request as a Conventional Commit, and describe it with the sections Summary, Changes, Testing, Related, and Changelog.
-- Add one line under `## [Unreleased]` of `CHANGELOG.md` in a repository that keeps one, in the format of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and write `None` under Changelog in one that keeps none.
+- Add one line under `## [Unreleased]` of `CHANGELOG.md` in a repository that keeps one, in the format of [Keep a Changelog 2.0.0](https://keepachangelog.com/en/2.0.0/), and write `None` under Changelog in one that keeps none.
 - Title an issue with a plain descriptive sentence, never in the format of a commit, and categorize it with the labels of the repository.
 - Describe an issue with the sections Context, Decisions, Tasks, Outcome, and Related, leaving out those that do not apply.
 
 ### Real Robots
 
 - Never publish a topic, call a service or an action, or start a node or a launch file that can move a real robot or its gripper, unless a person is with the robot and has asked for it.
-- Never run a script or open a layout that reaches the computer of a real robot or starts its drivers, such as `BRINGUP-ROS-ROBOT.bash`, `RESTART-CHRONY-SERVICE.bash`, or a `default-realworld` layout, unless a person is with the robot and has asked for it.
-- Check a change in Gazebo first, and leave the test on the real robot to a person standing by it.
+- Never run a script or open a layout that reaches the computer of a real robot or starts its drivers, such as `BRINGUP-ROS-ROBOT.bash` or `openrosde bringup`, `RESTART-CHRONY-SERVICE.bash` or `openrosde restart-chrony`, or a `default-realworld` layout, unless a person is with the robot and has asked for it.
+- Check a change in simulation first, and leave the test on the real robot to a person standing by it.
 
 ### Working Rules
 
 - Change only what was asked, match the style of the file, and never reflow or reformat a line that the change does not touch.
 - Make a script safe to run twice, and guard every step that deletes or overwrites something.
+- Keep every working file, such as a script, a download, a log, or a draft, in the folder `_tmp/` at the root of the repository, which Git ignores, and never in `/tmp`, in another folder outside the repository, or in the scratch folder that an agent proposes, since a restart of the computer can erase them.
+- Empty `_tmp/` once its content has served, and move out first whatever is worth keeping.
 - Run the checks of the repository before reporting a change as done, and say plainly what was not checked.
 - Never invent a fact, a version, a path, a link, or a citation.
 - Update the documentation in the same change as the behavior it describes.
@@ -91,7 +94,7 @@ Another section of this file can add to these rules or name an exception, and th
 ## Repository Rules
 
 - Write a commit message without a scope.
-- Write `None` under Changelog in a pull request, since this repository keeps no `CHANGELOG.md`.
+- Add the number of the pull request to its line of `CHANGELOG.md`, such as `- The simulation runs without a screen (#2).`.
 - Write "simulated robot" for a program that answers in place of the robot, in every text and in every name.
 - Follow Code Style of the `AGENTS.md` of the core for every Bash script, Dockerfile, Docker Compose file, launch file, and ROS package, at https://github.com/openrosde/openrosde/blob/dev/AGENTS.md#code-style.
 
@@ -109,4 +112,4 @@ Another section of this file can add to these rules or name an exception, and th
 - The workflow `test-with-openrosde.yml` tests every pull request with `dev` of the core on the setups that use this platform, and publishes nothing.
 - Check that no script of `ci/` can move a robot with `bash ./ci/check-no-motion.bash extensions/openrosde-platform-kachaka/ci`, run from the core that holds this clone in `extensions/`.
 - Build the images and the workspaces on the Ubuntu development machine, as the Quick Start of `README.md` describes, or leave the full build to the CI and say so.
-- The core tests the commit of this repository that its `ci/extensions.repos` pins, so a merged change reaches the CI of the core only once a pull request of the core moves that pin.
+- The core does not pin this repository in its `ci/extensions.repos` yet, so only the workflow of this repository tests it.

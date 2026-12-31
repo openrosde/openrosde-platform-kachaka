@@ -14,7 +14,7 @@
 	<!-- Available Parameters -->
 	<params>
 
-		<param type="text" name="location" default="L01" label="location" hint="Identifier of the location to move to, as '/kachaka/layout/locations/list' gives it">
+		<param type="text" name="location" default="L01" label="location" hint="Location to move to, by its identifier, as '/kachaka/layout/locations/list' gives it, or by its name in the app of the robot">
 		</param>
 
 		<param type="text" name="text" default="こんにちは" label="text" hint="Text that the robot says at the location">
