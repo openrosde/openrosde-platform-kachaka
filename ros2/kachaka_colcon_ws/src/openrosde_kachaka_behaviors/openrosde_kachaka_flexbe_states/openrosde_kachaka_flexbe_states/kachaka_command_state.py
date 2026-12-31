@@ -3,11 +3,11 @@
 import math
 import time
 
-from action_msgs.msg import GoalStatus
 from flexbe_core import EventState, Logger
-from flexbe_core.proxy import ProxyActionClient, ProxySubscriberCached
+from flexbe_core.proxy import ProxySubscriberCached
 from kachaka_interfaces.action import ExecKachakaCommand
 from kachaka_interfaces.msg import KachakaCommand, LocationList
+from openrosde_flexbe_states.action_goal import ActionGoal
 from rclpy.qos import DurabilityPolicy, QoSProfile
 
 # Type of each command, with the fields of 'KachakaCommand' that take its target and its destination.
@@ -39,6 +39,7 @@ class KachakaCommandState(EventState):
     Give one command to a Kachaka and wait until the robot has done it.
 
     The state stops the command when it ends before the robot does, such as when an operator stops the behavior.
+    The command replaces any other one that the robot still does, such as one from the app of the robot.
 
     -- command       string  Command of the robot: 'move_to_location', 'move_to_pose', 'return_home', 'dock_shelf', 'undock_shelf', 'move_shelf', 'return_shelf', or 'speak'.
     -- target        string  Location, as its name in the app of the robot or its identifier such as 'L01', or pose on the map as 'x,y,yaw' in meters and radians, or identifier of the shelf, such as 'S01', or text to say, and empty for a command that needs none.
@@ -50,8 +51,6 @@ class KachakaCommandState(EventState):
     <= failed                The bridge is not available, or the robot refused the command or could not do it.
     """
 
-    # Seconds to wait for the end of the command before this one, which takes a moment to cancel.
-    PREVIOUS_COMMAND_TIMEOUT = 5.0
     # Seconds to wait for the names of the locations, after which a target counts as an identifier.
     LOCATIONS_TIMEOUT = 2.0
 
@@ -60,7 +59,8 @@ class KachakaCommandState(EventState):
         if command not in COMMANDS:
             raise ValueError("The Kachaka has no command '%s', but it has %s." % (command, ', '.join("'%s'" % name for name in COMMANDS)))
         command_type, target_field, destination_field = COMMANDS[command]
-        self._goal = ExecKachakaCommand.Goal()
+        # The command replaces the one that the robot does, since the bridge refuses a command that would have to wait.
+        self._goal = ExecKachakaCommand.Goal(cancel_all=True)
         self._goal.kachaka_command.command_type = command_type
         for field, value, name in ((target_field, target, 'target'), (destination_field, destination, 'destination')):
             if (field is None) != (value == ''):
@@ -73,8 +73,8 @@ class KachakaCommandState(EventState):
         self._command = command
         self._action_topic = action_topic
         self._enter_time = 0.0
-        self._is_sent = False
-        self._client = ProxyActionClient({self._action_topic: ExecKachakaCommand})
+        self._outcome = None
+        self._action_goal = ActionGoal(self._action_topic, ExecKachakaCommand)
         # The field of the command that takes a location, if any, and what the behavior wrote there.
         self._location_field = next((field for field in (target_field, destination_field) if field and field.endswith('_location_id')), None)
         self._location = getattr(self._goal.kachaka_command, self._location_field) if self._location_field else ''
@@ -84,32 +84,39 @@ class KachakaCommandState(EventState):
 
     def on_enter(self, userdata):
         self._enter_time = time.monotonic()
-        self._is_sent = False
+        self._outcome = None
+        self._action_goal.start()
 
     def execute(self, userdata):
-        if not self._is_sent:
+        """Return the outcome of the state, which stays the same until the state starts again, so that nothing moves the robot while an operator decides about it."""
+        if self._outcome is None:
+            self._outcome = self._follow_goal()
+        return self._outcome
+
+    def _follow_goal(self):
+        """Send the command, wait until the robot is done with it, and return the outcome then."""
+        if not self._action_goal.is_sent:
             return self._send_goal()
-        if self._client.is_active(self._action_topic):
+        if self._action_goal.is_running():
             return None
-        if self._client.get_status(self._action_topic) == GoalStatus.STATUS_SUCCEEDED:
+        if self._action_goal.has_succeeded():
             return 'done'
-        result = self._client.get_result(self._action_topic)
-        reason = "%s (error %d)" % (result.message, result.error_code) if result else self._client.get_status_string(self._action_topic)
-        Logger.logwarn("The Kachaka did not do the command '%s': %s" % (self._command, reason))
+        result = self._action_goal.get_result()
+        reason = "%s (error %d)" % (result.message, result.error_code) if result else self._action_goal.get_status_string()
+        Logger.logwarn("The Kachaka did not do the command '%s': %s", self._command, reason)
         return 'failed'
 
     def _send_goal(self):
         """Send the command to the bridge, and return the outcome of the state when that fails."""
-        if self._client.is_active(self._action_topic) and time.monotonic() - self._enter_time < self.PREVIOUS_COMMAND_TIMEOUT:
+        if not self._action_goal.is_ready():
             return None
         if self._location_field and not self._resolve_location():
             return None
         try:
-            self._client.send_goal(self._action_topic, self._goal)
+            self._action_goal.send(self._goal)
         except Exception as error:  # pylint: disable=broad-except
-            Logger.logwarn("Could not send the command '%s' to '%s': %s" % (self._command, self._action_topic, error))
+            Logger.logwarn("Could not send the command '%s' to '%s': %s", self._command, self._action_topic, error)
             return 'failed'
-        self._is_sent = True
         return None
 
     def _resolve_location(self):
@@ -119,25 +126,20 @@ class KachakaCommandState(EventState):
             return False
         identifiers = [location.id for location in message.locations if location.name == self._location] if message else []
         if len(identifiers) > 1:
-            Logger.logwarn("The Kachaka has %d locations named '%s', and the first one is taken." % (len(identifiers), self._location))
+            Logger.logwarn("The Kachaka has %d locations named '%s', and the first one is taken.", len(identifiers), self._location)
         # The robot refuses an identifier that it does not know.
         setattr(self._goal.kachaka_command, self._location_field, identifiers[0] if identifiers else self._location)
         return True
 
     def on_exit(self, userdata):
-        self._cancel_goal()
+        self._action_goal.cancel()
 
     def on_pause(self):
-        self._cancel_goal()
+        self._action_goal.cancel()
 
     def on_resume(self, userdata):
-        self.on_enter(userdata)
+        if self._outcome is None:
+            self.on_enter(userdata)
 
     def on_stop(self):
-        self._cancel_goal()
-
-    def _cancel_goal(self):
-        """Stop the robot when the state ends before the command does."""
-        if self._is_sent and self._client.is_active(self._action_topic):
-            self._client.cancel(self._action_topic)
-        self._is_sent = False
+        self._action_goal.cancel()

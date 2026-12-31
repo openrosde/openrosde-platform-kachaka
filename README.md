@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://openrosde.org/">
-    <img src="https://raw.githubusercontent.com/openrosde/.github/main/profile/assets/openrosde-logo.svg" alt="OpenRoSDE logo" width="96" height="96">
+    <img src="https://raw.githubusercontent.com/openrosde/.github/main/profile/assets/robots/kachaka.svg" alt="Silhouette of the Kachaka" width="192" height="192">
   </a>
 </p>
 
@@ -17,7 +17,8 @@ It is an extension that OpenRoSDE finds by name once it is cloned into `extensio
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-green)](LICENSE)
 
 > [!WARNING]
-> This platform has run against its simulated robot alone, so keep a person beside a real Kachaka for its first motions.
+> **This platform is experimental: it was never tested on a real Kachaka, only with its simulated robot.**
+> Keep a person beside the real one for its first motions.
 
 ## 🤖 Robot Platform
 
@@ -29,15 +30,14 @@ The layout `default-simulation` runs a simulated robot on the development machin
 
 ## 🚀 Quick Start
 
-> [!IMPORTANT]
-> The core runs this platform from its branch `feat/run-platforms-on-ros2`, until this pull request brings the branch into `dev`: https://github.com/openrosde/openrosde/pull/29
-
 1. Clone and set up the core of OpenRoSDE on the Ubuntu development machine, as its [Quick Start](https://github.com/openrosde/openrosde#-quick-start) describes:
 
     ```shell
-    git clone --branch feat/run-platforms-on-ros2 https://github.com/openrosde/openrosde.git && cd openrosde/
+    git clone https://github.com/openrosde/openrosde.git && cd openrosde/
     bash ./SETUP-DEVEL-MACHINE.bash
     ```
+
+    Reboot the machine, or log out and in again, so that your account may use Docker, then go back into `openrosde/`.
 
 2. Clone this platform into `extensions/` of the core:
 
@@ -51,15 +51,20 @@ The layout `default-simulation` runs a simulated robot on the development machin
     bash ./SWITCH-ROBOT-PLATFORM.bash kachaka-ros2
     ```
 
-4. Build the Docker images, then run the container and build the colcon workspaces:
+4. Build the Docker images, then run the container:
 
     ```shell
     bash ./BUILD-DOCKER-IMAGE.bash
     bash ./RUN-DOCKER-CONTAINER.bash
+    ```
+
+5. Inside the container, build the colcon workspaces:
+
+    ```shell
     openrosde-initialize-new-container
     ```
 
-5. Exit the container (`Ctrl+d`) and open the `tmux` session of the simulated robot:
+6. Exit the container (`Ctrl+d`) and open the `tmux` session of the simulated robot:
 
     ```shell
     bash ./RUN-TMUX-SESSION.bash
@@ -76,7 +81,7 @@ Update the platform with `git -C extensions/openrosde-platform-kachaka pull`, th
 | `docker/kachaka-ros2-devel/Dockerfile`            | Platform image `kachaka-ros2-devel`, built on the image `openrosde-base-ros2` of the core.                                                                                                       |
 | `docker/docker-compose-kachaka-ros2.yaml`         | Docker Compose overlay of the platform.                                                                                                                                                          |
 | `ros2/kachaka_colcon_ws/`                         | Colcon workspace with `openrosde_kachaka_launch`, `openrosde_kachaka_simulation`, `openrosde_kachaka_behaviors`, and the Git submodule `kachaka-api` of Preferred Robotics, pinned at `v3.18.1`. |
-| `patches/ros2/kachaka_colcon_ws/src/kachaka-api/` | Patches of the bridge, one of which stops the robot at once on a cancel.                                                                                                                         |
+| `patches/ros2/kachaka_colcon_ws/src/kachaka-api/` | Patches of the bridge, one of which stops the robot on a cancel and when the bridge ends.                                                                                                        |
 | `tmux/kachaka-ros2.panes`                         | Panes of the `tmux` sessions of the platform.                                                                                                                                                    |
 | `ci/check-in-container.bash`                      | Check of the bridge and of the example behavior against the simulated robot, through `ci/check-simulated-robot.bash` and `ci/check-simulated-robot.py`.                                          |
 | `ci/allowed-simulation-launches.txt`              | Launch file of the simulation that the check may start, which the CI of the core reads.                                                                                                          |

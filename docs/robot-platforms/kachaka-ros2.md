@@ -3,6 +3,9 @@
 Platform-specific documentation for the [Preferred Robotics Kachaka](https://kachaka.life/) on ROS 2 Lyrical Luth within OpenRoSDE.
 The Kachaka is a small mobile robot that carries shelves, plans its own paths on its own map, and runs no ROS, so a bridge on the development machine connects it to ROS 2 over its network API.
 
+> [!WARNING]
+> **This platform is experimental: it was never tested on a real Kachaka, and everything in this guide was only checked with the simulated robot.**
+
 ## 🔗 External Resources
 
 - Kachaka: [https://kachaka.life/](https://kachaka.life/)
@@ -39,14 +42,27 @@ The workspace builds the bridge of Preferred Robotics from the Git submodule `ka
 | Patch                                    | Effect                                                                                                            |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `0001-build-on-lyrical.patch`            | Builds on ROS 2 Lyrical, with `kachaka_interfaces/msg/Pose2D` in place of `geometry_msgs/msg/Pose2D`, now removed |
-| `0002-cancel-running-commands.patch`     | Stops the robot at once when a client cancels a command, and reports the real end of each command                 |
+| `0002-cancel-running-commands.patch`     | Stops the robot on a cancel and when the bridge ends, never queues a command, and reports the real end of each    |
 | `0003-generate-protocol-sources.patch`   | Generates the code of the protocol during the build, where upstream needs a Docker image of its own               |
 | `0004-skip-demonstration-packages.patch` | Leaves the demonstrations of upstream out of the build                                                            |
-| `0005-run-streams-in-parallel.patch`     | Runs each stream of the robot beside the others, so that the raw images no longer wait for the compressed ones    |
+| `0005-run-streams-in-parallel.patch`     | Runs each stream of the robot beside the others, so that none holds up another one or the end of the bridge       |
 
 > [!WARNING]
 > Without the second patch, the bridge of `v3.18.1` let the simulated robot drive on to its goal after a cancel, then crashed.
 > Never replace the patched bridge with that of upstream in an application that relies on a cancel to stop the robot.
+
+The patched bridge handles one command at a time:
+
+- A command that arrives while another one runs is refused, since the robot would otherwise keep it and start it after a cancel.
+- A command with `cancel_all: true` replaces the one that runs, as a pose from RViz does.
+- A cancel stops the robot, also right after the command was sent.
+- A robot that does not answer, such as one out of reach of the Wi-Fi, keeps its command open, and the bridge stops it as soon as it answers again when a cancel came meanwhile.
+- A command stays open as long as the robot is silent, so an application that has to give up earlier needs a time limit of its own.
+- `Ctrl+C` in the pane of the bringup stops the command that runs before the bridge ends.
+
+> [!CAUTION]
+> The robot carries out a command on its own, so it drives on to its goal when the bridge crashes, the development machine loses its power, or the network fails.
+> Stop it then with the Kachaka app or with the power button of the robot.
 
 The bridge publishes everything in the namespace `/kachaka`:
 
@@ -67,11 +83,12 @@ The bridge publishes everything in the namespace `/kachaka`:
 | `/kachaka/goal_pose`                                                      | `geometry_msgs/msg/PoseStamped`                          | **Moves the robot**: pose to reach on the map         |
 
 The robot plans its own path to a location or a pose, so the platform installs no Nav2.
+The bridge publishes no angle of the wheels, so RViz marks `RobotModel` in red for the two frames of the wheels, while the rest of the robot stands where it should.
 
 ## 🧸 Simulated Robot
 
 The maker of the Kachaka publishes no simulation, so the platform brings its own, `openrosde_kachaka_simulation`, a simulated robot without physics that answers the same bridge over the same protocol on this machine alone.
-Open the `tmux` session of the simulated robot, whose panes start the bringup and RViz, each after a key press:
+Open the `tmux` session of the simulated robot, whose panes start the bringup and RViz, each after you press `l`:
 
 ```shell
 bash ./RUN-TMUX-SESSION.bash "${USER}" default-simulation
@@ -86,15 +103,16 @@ bash ./RUN-TMUX-SESSION.bash "${USER}" default-simulation
 
 > [!NOTE]
 > The simulated robot drives in straight lines and avoids nothing, so it tests an application and never a path.
+> The simulated robot ignores a velocity that arrives while a command runs, and nobody has tested what the real robot does then.
 
 ## 🤖 Real Robot
 
 > [!WARNING]
-> This platform has run against its simulated robot alone, and has not run with a real Kachaka yet.
+> This platform was never tested on a real Kachaka, neither its motions nor the way it stops on a cancel.
 > Stay beside the robot for its first motions, with the way clear and a hand near its power button.
 
 > [!IMPORTANT]
-> The bridge moves nothing by itself, but every program on the same domain can move the robot through the action and the two topics above, whose first velocity takes over the robot at once.
+> The bridge moves nothing by itself, but every program on the same domain can move the robot through the action and the two topics above, and the first velocity switches on the manual control of the robot by itself.
 
 1. Enable the Kachaka API in the Kachaka app, on the page `Kachaka API` of the settings of the robot, which also shows its IP address.
 2. Set `OPENROSDE_ROBOT_HOSTNAME` as [Platform Configuration](#️-platform-configuration) shows, then start the container again.
@@ -129,5 +147,5 @@ On another map, set its parameter `location` to the name of a location in the ap
 ## 🧪 Continuous Integration
 
 - `ci/check-in-container.bash` runs `ci/check-simulated-robot.bash` in a container with no network, which starts the simulated robot and the bridge.
-- `ci/check-simulated-robot.py` checks every topic, a move to a location and to a pose, an unknown location, the control by hand, a cancel, the replacement of a command, and the example behavior.
-- The workflow `test-with-openrosde.yml` also builds the workspace, checks the robot model through `rosbridge`, and loads every launch entry point of the panes with `ros2 launch --show-args`.
+- `ci/check-simulated-robot.py` checks every topic, a move to a location and to a pose, an unknown location, the control by hand, a cancel, also right after a command, the refusal and the replacement of a command, a robot that is silent for some seconds, the example behavior, the stop of the robot when the bridge ends, and an end of the bridge without a crash.
+- The workflow `test-with-openrosde.yml` also builds the workspace, checks the robot model through `rosbridge`, and resolves every launch entry point of the panes, with the files that it includes and the programs that it runs.
