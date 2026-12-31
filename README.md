@@ -17,7 +17,8 @@ It is an extension that OpenRoSDE finds by name once it is cloned into `extensio
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-green)](LICENSE)
 
 > [!WARNING]
-> This platform was never tested on a real Kachaka, only with its simulated robot, so keep a person beside the real one for its first motions.
+> **This platform is experimental: it was never tested on a real Kachaka, only with its simulated robot.**
+> Keep a person beside the real one for its first motions.
 
 ## 🤖 Robot Platform
 
@@ -29,13 +30,10 @@ The layout `default-simulation` runs a simulated robot on the development machin
 
 ## 🚀 Quick Start
 
-> [!IMPORTANT]
-> The core runs this platform from its branch `feat/run-platforms-on-ros2`, until this pull request brings the branch into `dev`: https://github.com/openrosde/openrosde/pull/29
-
 1. Clone and set up the core of OpenRoSDE on the Ubuntu development machine, as its [Quick Start](https://github.com/openrosde/openrosde#-quick-start) describes:
 
     ```shell
-    git clone --branch feat/run-platforms-on-ros2 https://github.com/openrosde/openrosde.git && cd openrosde/
+    git clone https://github.com/openrosde/openrosde.git && cd openrosde/
     bash ./SETUP-DEVEL-MACHINE.bash
     ```
 

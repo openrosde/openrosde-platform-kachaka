@@ -4,7 +4,7 @@ Platform-specific documentation for the [Preferred Robotics Kachaka](https://kac
 The Kachaka is a small mobile robot that carries shelves, plans its own paths on its own map, and runs no ROS, so a bridge on the development machine connects it to ROS 2 over its network API.
 
 > [!WARNING]
-> This platform was never tested on a real Kachaka, and everything in this guide was only checked with the simulated robot.
+> **This platform is experimental: it was never tested on a real Kachaka, and everything in this guide was only checked with the simulated robot.**
 
 ## 🔗 External Resources
 
