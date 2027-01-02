@@ -1,0 +1,31 @@
+# Settings of the Kachaka on ROS 2 for the benchmark of OpenRoSDE, which 'docs/benchmark.md' of the core describes.
+# 'ci/start-simulation.bash' starts its simulation.
+
+# Largest distance at which the robot has reached a mark, in meters, with the tolerance of its planner and the error of its localization.
+tolerance: 0.5
+
+# Options of 'benchmark/record_robot.py' of the core: the odometry of the simulated robot, which has no error, and no clock of a simulation.
+recorder: [--no-clock, --odometry, /kachaka/odometry/odometry]
+
+# Settings of 'openrois-adapter-rosbridge', whose places are the marks, with room around each, and the start of the robot, as x, y, and heading on the map.
+# The robot plans its own path and has no Nav2, so a goal is the command MOVE_TO_POSE_COMMAND of its bridge, whose number is 13.
+openrois:
+  engine_id: kachaka
+  ros_version: 2
+  pose:
+    map_frame: map
+    robot_frame: base_footprint
+  navigation:
+    action: /kachaka/kachaka_command/execute
+    action_type: kachaka_interfaces/action/ExecKachakaCommand
+    goal:
+      kachaka_command:
+        command_type: 13
+        move_to_pose_command_x: $x
+        move_to_pose_command_y: $y
+        move_to_pose_command_yaw: $theta
+    places:
+      mark_a: 1.0,0.0,0.0
+      mark_b: 0.0,1.0,0.0
+      mark_c: 1.0,1.0,0.0
+      home: 0.0,0.0,0.0
