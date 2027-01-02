@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The robot takes part in the benchmark of OpenRoSDE, which gives every robot the same missions in simulation, and the CI runs each mission once (#9).
+
 ## [4.0.0-beta.1] - 2026-12-31
 
 The first version of the Kachaka, on ROS 2 alone.
