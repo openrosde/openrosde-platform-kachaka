@@ -1,8 +1,8 @@
 # Settings of the Kachaka on ROS 2 for the benchmark of OpenRoSDE, which 'docs/benchmark.md' of the core describes.
 # 'ci/start-simulation.bash' starts its simulation.
 
-# Largest distance at which the robot has reached a mark, in meters, with the tolerance of its planner and the error of its localization.
-tolerance: 0.5
+# Largest distance at which the robot has reached a mark, in meters: 0.25 for the error of its localization alone, since no goal tolerance of its navigation is known.
+tolerance: 0.25
 
 # Options of 'benchmark/record_robot.py' of the core: the odometry of the simulated robot, which has no error, and no clock of a simulation.
 recorder: [--no-clock, --odometry, /kachaka/odometry/odometry]
